@@ -19,8 +19,8 @@ android {
         applicationId = "com.seedlessds.app"
         minSdk = 21
         targetSdk = 36
-        versionCode = 114
-        versionName = "1.0.3"
+        versionCode = 115
+        versionName = "1.0.4"
 
         ndk {
             abiFilters += "arm64-v8a"
