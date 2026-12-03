@@ -99,7 +99,7 @@ object RetroAchievements {
     val gameTitle = mutableStateOf<String?>(null)
     val richPresence = mutableStateOf<String?>(null)
     val lastUnlock = mutableStateOf<RaUnlock?>(null)
-    var settings = RaSettings(); private set
+    @Volatile var settings = RaSettings(); private set
 
     val userAvatar = mutableStateOf<String?>(null)
     val gameIconUrl = mutableStateOf<String?>(null)
@@ -151,6 +151,7 @@ object RetroAchievements {
     fun isEnabled() = settings.enabled
 
     fun saveSettings(s: RaSettings) {
+        if (settings.enabled && !s.enabled) unloadGame()
         settings = s
         appCtx?.getSharedPreferences("ra_settings", Context.MODE_PRIVATE)?.edit()?.apply {
             putBoolean("enabled", s.enabled); putBoolean("notifications", s.notifications)
@@ -193,17 +194,48 @@ object RetroAchievements {
     }
 
     fun logout() {
-        exec.execute { if (inited) RaNative.raLogout() }
+        invalidateGame()
+        exec.execute {
+            pendingGame = null
+            if (inited) RaNative.raLogout()
+        }
         clearCreds()
         loggedIn.value = false; username.value = null; score.value = 0; scoreHardcore.value = 0
-        pendingGamePath = null; pendingGameUri = null; bootSidecar = null
+    }
+
+    private val gameGeneration = java.util.concurrent.atomic.AtomicLong()
+    private var pendingGame: (() -> Unit)? = null
+    private var loadingGeneration = 0L
+    @Volatile private var bootSidecar: ByteArray? = null
+
+    fun prepareGame(sidecar: ByteArray?): Long {
+        val generation = gameGeneration.incrementAndGet()
+        bootSidecar = sidecar
+        resetGameState()
+        return generation
+    }
+
+    private fun invalidateGame() {
+        gameGeneration.incrementAndGet()
+        bootSidecar = null
         resetGameState()
     }
 
-    @Volatile private var pendingGamePath: String? = null
-    @Volatile private var pendingGameUri: Uri? = null
-    @Volatile private var bootSidecar: ByteArray? = null
-    fun setBootStateSidecar(bytes: ByteArray?) { bootSidecar = bytes }
+    private fun currentGame(generation: Long) = settings.enabled && generation == gameGeneration.get()
+
+    private fun enqueueGame(generation: Long, load: () -> Unit) {
+        exec.execute {
+            if (!inited || !currentGame(generation)) return@execute
+            val start = {
+                if (currentGame(generation)) {
+                    loadingGeneration = generation
+                    load()
+                }
+            }
+            pendingGame = null
+            if (loggedIn.value) start() else pendingGame = start
+        }
+    }
 
     private fun resetGameState() {
         gameTitle.value = null; richPresence.value = null; statusMsg.value = ""
@@ -218,26 +250,15 @@ object RetroAchievements {
         lbFetchNonce.incrementAndGet(); lbEntriesLoading.value = false
     }
 
-    fun loadGame(filePath: String) {
-        if (!settings.enabled) return
-        resetGameState()
-        if (loggedIn.value) {
-            pendingGamePath = null; pendingGameUri = null
-            exec.execute { if (inited) RaNative.raLoadGame(RC_CONSOLE_NINTENDO_DS, filePath) }
-        } else {
-            pendingGamePath = filePath; pendingGameUri = null
-        }
+    fun loadGame(filePath: String, generation: Long) = enqueueGame(generation) {
+        RaNative.raLoadGame(RC_CONSOLE_NINTENDO_DS, filePath)
     }
 
-    fun loadGameUri(uri: Uri) {
-        if (!settings.enabled) return
-        resetGameState()
-        if (loggedIn.value) {
-            pendingGamePath = null; pendingGameUri = null
-            exec.execute { if (inited) loadUriNow(uri) }
-        } else {
-            pendingGameUri = uri; pendingGamePath = null
-        }
+    fun loadGameUri(uri: Uri, generation: Long) = enqueueGame(generation) { loadUriNow(uri) }
+
+    fun onRomHash(generation: Long, hash: String?) = enqueueGame(generation) {
+        if (hash != null) RaNative.raLoadGameHash(hash)
+        else statusMsg.value = text(R.string.ra_no_achievements_for_this_game)
     }
 
     private fun loadUriNow(uri: Uri) {
@@ -248,9 +269,11 @@ object RetroAchievements {
     }
 
     fun unloadGame() {
-        pendingGamePath = null; pendingGameUri = null; bootSidecar = null
-        exec.execute { if (inited) RaNative.raUnloadGame() }
-        resetGameState()
+        invalidateGame()
+        exec.execute {
+            pendingGame = null
+            if (inited) RaNative.raUnloadGame()
+        }
     }
     @Volatile private var suspendFrames = false
     fun doFrame() { if (inited && loggedIn.value && !suspendFrames) exec.execute { if (!suspendFrames) RaNative.raDoFrame() } }
@@ -383,12 +406,9 @@ object RetroAchievements {
             userAvatar.value = RaNative.raUserAvatar()
             statusMsg.value = text(R.string.ra_signed_in_as, u)
             com.seedlessds.app.AppLog.i(TAG, "login OK: $u")
-            if (settings.enabled) {
-                val p = pendingGamePath; val u = pendingGameUri
-                pendingGamePath = null; pendingGameUri = null
-                p?.let { exec.execute { if (inited) RaNative.raLoadGame(RC_CONSOLE_NINTENDO_DS, it) } }
-                u?.let { exec.execute { if (inited) loadUriNow(it) } }
-            }
+            val start = pendingGame
+            pendingGame = null
+            start?.invoke()
         } else {
             loggedIn.value = false
             statusMsg.value = error ?: text(R.string.ra_sign_in_failed)
@@ -397,6 +417,7 @@ object RetroAchievements {
     }
 
     fun onLoadResult(result: Int, error: String?) {
+        if (!currentGame(loadingGeneration)) return
         if (result == 0) {
             val sum = RaNative.raGameSummary()
             if (sum != null) {

@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 #include "seedlessds/nds.h"
+#include "../ra_rom_hash.h"
 
 #define ICON_PALETTE_WORDS 16
 #define ICON_PIXEL_BYTES 1024
@@ -393,11 +394,32 @@ Java_com_seedlessds_core_SeedlessCore_setEarlyInputPacing(JNIEnv *env, jclass cl
     nds_set_early_input_pacing(g_nds, enabled != JNI_FALSE);
 }
 
+typedef struct {
+    JNIEnv *env;
+    jclass callback_class;
+    jmethodID callback;
+    jlong generation;
+} ra_rom_observer_t;
+
+static void hash_opened_rom(void *context, const uint8_t *data, size_t size)
+{
+    const ra_rom_observer_t *observer = context;
+    JNIEnv *env = observer->env;
+    char hash[33];
+    jstring result = seedless_ra_hash_ds_rom(hash, data, size) ? (*env)->NewStringUTF(env, hash) : NULL;
+    if (!(*env)->ExceptionCheck(env))
+        (*env)->CallStaticVoidMethod(env, observer->callback_class, observer->callback, observer->generation, result);
+    if (result != NULL)
+        (*env)->DeleteLocalRef(env, result);
+    if ((*env)->ExceptionCheck(env))
+        (*env)->ExceptionClear(env);
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_seedlessds_core_SeedlessCore_loadRom(JNIEnv *env, jclass cls, jstring path,
                                               jint stateSlot, jlong configBits,
                                               jint benchmarkFrames, jboolean inCacheDir,
-                                              jlong runLimitUs)
+                                              jlong runLimitUs, jlong raGeneration)
 {
     const char *utf = (*env)->GetStringUTFChars(env, path, NULL);
     nds_rom_open_t open;
@@ -414,7 +436,21 @@ Java_com_seedlessds_core_SeedlessCore_loadRom(JNIEnv *env, jclass cls, jstring p
     open.benchmark_frames = (int)benchmarkFrames;
     open.in_cache_dir = (inCacheDir != JNI_FALSE);
 
-    ok = nds_load_rom(g_nds, &open);
+    ra_rom_observer_t observer = { .env = env, .generation = raGeneration };
+    if (raGeneration != 0) {
+        observer.callback_class = (*env)->FindClass(env, "com/seedlessds/app/ra/RaNative");
+        if (observer.callback_class != NULL)
+            observer.callback = (*env)->GetStaticMethodID(env, observer.callback_class, "onRomHash", "(JLjava/lang/String;)V");
+        if ((*env)->ExceptionCheck(env))
+            (*env)->ExceptionClear(env);
+    }
+
+    if (observer.callback != NULL)
+        ok = nds_load_rom_observed(g_nds, &open, hash_opened_rom, &observer);
+    else
+        ok = nds_load_rom(g_nds, &open);
+    if (observer.callback_class != NULL)
+        (*env)->DeleteLocalRef(env, observer.callback_class);
     (*env)->ReleaseStringUTFChars(env, path, utf);
     return ok ? JNI_TRUE : JNI_FALSE;
 }

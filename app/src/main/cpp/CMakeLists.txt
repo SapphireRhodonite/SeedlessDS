@@ -18,7 +18,8 @@ target_link_libraries(rcheevos ${z-lib})
 
 add_library(seedless_bridge SHARED
         seedless_native.c
-        ra_client.c)
+        ra_client.c
+        ra_rom_hash.c)
 
 find_library(log-lib log)
 target_include_directories(seedless_bridge PRIVATE rcheevos/include)
@@ -62,7 +63,7 @@ target_compile_options(recon_fn PRIVATE
         -Werror=pointer-sign -Werror=unused-variable -Werror=unused-function -Werror=unused-const-variable)
 target_link_libraries(recon_fn ${log-lib} dl m OpenSLES GLESv2)
 target_link_options(recon_fn PRIVATE -Wl,-Bsymbolic -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
-target_link_libraries(recon ${log-lib} dl recon_fn EGL GLESv2 android)
+target_link_libraries(recon ${log-lib} dl recon_fn seedless_bridge EGL GLESv2 android)
 
 option(SEEDLESS_USE_PGO "Use the bundled native core profile in Android release builds" ON)
 set(seedless_profile "${SEEDLESS_CORE_DIR}/pgo/android-arm64-clang14.profdata")

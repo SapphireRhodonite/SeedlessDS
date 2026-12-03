@@ -15,6 +15,7 @@ object RaNative {
     external fun raServerResponse(handle: Long, status: Int, body: ByteArray?)
     external fun raLoadGame(consoleId: Int, path: String)
     external fun raLoadGameFd(consoleId: Int, fd: Int)
+    external fun raLoadGameHash(hash: String)
     external fun raUnloadGame()
     external fun raDoFrame()
     external fun raReset()
@@ -43,6 +44,7 @@ object RaNative {
         RetroAchievements.serverCall(handle, url, postData, contentType)
 
     @JvmStatic fun onLoginResult(result: Int, error: String?) = RetroAchievements.onLoginResult(result, error)
+    @JvmStatic fun onRomHash(generation: Long, hash: String?) = RetroAchievements.onRomHash(generation, hash)
     @JvmStatic fun onLoadResult(result: Int, error: String?) = RetroAchievements.onLoadResult(result, error)
     @JvmStatic fun onEvent(type: Int, id: Int, points: Int, title: String?, description: String?, badgeUrl: String?) =
         RetroAchievements.onEvent(type, id, points, title, description, badgeUrl)

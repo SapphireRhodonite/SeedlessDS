@@ -249,6 +249,11 @@ open class EmulatorActivity : ComponentActivity() {
         }
         val stateInfo = SaveStateInfo(this, userSub, gameBase, romUri, romPath, frontendSaves)
         val bootSlot = resolveBootSlot(stateInfo)
+        val ra = com.seedlessds.app.ra.RetroAchievements
+        val raEligible = phantom == null && !firmwareBoot && ra.isEnabled()
+        val bootSidecar = if (raEligible && bootSlot in 0..9) {
+            withContext(Dispatchers.IO) { stateInfo.readSidecar(bootSlot) }
+        } else null
         if (isFinishing || isDestroyed || isClosing) return
         if (!inited) {
             SettingsRepo.markCoreScale()
@@ -370,16 +375,14 @@ open class EmulatorActivity : ComponentActivity() {
             }
         }
         applyOrientation()
-        startEmulation(bootSlot)
-        if (phantom == null && !firmwareBoot && com.seedlessds.app.ra.RetroAchievements.isEnabled()) {
-            val bootBytes = if (bootSlot in 0..9) {
-                stateInfo.readSidecar(bootSlot)
-            } else null
+        val raGeneration = if (raEligible && ra.isEnabled()) ra.prepareGame(bootSidecar) else 0L
+        val observeRom = displayName.endsWith(".nds", true) || displayName.endsWith(".zip", true)
+        startEmulation(bootSlot, if (observeRom) raGeneration else 0L)
+        if (!observeRom && raGeneration != 0L) {
             when {
-                romPath != null -> com.seedlessds.app.ra.RetroAchievements.loadGame(romPath)
-                romUri != null -> com.seedlessds.app.ra.RetroAchievements.loadGameUri(romUri)
+                romPath != null -> ra.loadGame(romPath, raGeneration)
+                romUri != null -> ra.loadGameUri(romUri, raGeneration)
             }
-            com.seedlessds.app.ra.RetroAchievements.setBootStateSidecar(bootBytes)
         }
         if (SettingsRepo.current.extDisplayType != 0) {
             extDisplay = ExternalDisplayManager(this, glView.lowLatency, phantom?.primary == false).also {
@@ -437,7 +440,7 @@ open class EmulatorActivity : ComponentActivity() {
         return withContext(Dispatchers.IO) { info.latestSlot() }
     }
 
-    private fun startEmulation(bootSlot: Int) {
+    private fun startEmulation(bootSlot: Int, raGeneration: Long) {
         val cfg = SettingsRepo.current
         val loadSlot = if (MultiplayerSession.active) -1 else bootSlot
         val t = Thread {
@@ -451,7 +454,7 @@ open class EmulatorActivity : ComponentActivity() {
                 RuntimeControl.beforeLoad()
                 val clock = if (cfg.customClockEnable) cfg.customClock else -1L
                 val ok = if (firmwareBoot) SeedlessCore.loadFirmware(cfg.pack(), clock)
-                    else SeedlessCore.loadRom(romKey, loadSlot, cfg.pack(), 0, false, clock)
+                    else SeedlessCore.loadRom(romKey, loadSlot, cfg.pack(), 0, false, clock, raGeneration)
                 com.seedlessds.app.AppLog.i(TAG, "startGame returned ok=$ok")
                 if (!ok) runOnUiThread { showLoadError() }
             } catch (e: Throwable) { com.seedlessds.app.AppLog.e(TAG, "startGame failed", e); runOnUiThread { showLoadError() } }

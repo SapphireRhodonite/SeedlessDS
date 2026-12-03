@@ -294,6 +294,16 @@ Java_com_seedlessds_app_ra_RaNative_raLoadGameFd(JNIEnv *env, jclass c, jint con
     g_hash_fd = -1;
 }
 
+JNIEXPORT void JNICALL
+Java_com_seedlessds_app_ra_RaNative_raLoadGameHash(JNIEnv *env, jclass c, jstring hash) {
+    (void) c;
+    if (!g_client) return;
+    const char *value = (*env)->GetStringUTFChars(env, hash, NULL);
+    if (!value) return;
+    rc_client_begin_load_game(g_client, value, rc_load_cb, NULL);
+    (*env)->ReleaseStringUTFChars(env, hash, value);
+}
+
 JNIEXPORT void JNICALL Java_com_seedlessds_app_ra_RaNative_raUnloadGame(JNIEnv *e, jclass c) {
     (void) e; (void) c; if (g_client) rc_client_unload_game(g_client);
 }
