@@ -83,11 +83,19 @@ class SaveStateInfo(
     private val romPath: String?,
     private val frontendSaves: SaveLocation.FrontendSaves? = null,
 ) {
+    internal companion object {
+        const val PAUSE_AUTOSAVE_SLOT = 10
+    }
+
     private fun internalDir() = File(EmuAssets.systemDir(ctx), "user" + (if (userSub.isEmpty()) "" else "/$userSub") + "/savestates")
     private fun stateName(slot: Int) = "${base}_$slot.dss"
     private fun sidecarName(slot: Int) = "${base}_$slot.ra"
     private fun rel(name: String) = "savestates/$name"
     private fun stat(slot: Int) = SaveLocation.stat(ctx, romUri, romPath, rel(stateName(slot)), userSub, File(internalDir(), stateName(slot)), frontendSaves)
+    internal fun latestSlot(): Int = (PAUSE_AUTOSAVE_SLOT downTo 0).mapNotNull { slot ->
+        stat(slot)?.takeIf { it.size > 0L && it.lastModified > 0L }?.let { slot to it.lastModified }
+    }.maxByOrNull { it.second }?.first ?: -1
+
     fun exists(slot: Int) = stat(slot) != null
     fun date(slot: Int): Long = stat(slot)?.lastModified ?: 0L
     fun sizeKb(slot: Int): Long = (stat(slot)?.size ?: 0L) / 1024

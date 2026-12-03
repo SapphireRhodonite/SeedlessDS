@@ -135,8 +135,7 @@ open class EmulatorActivity : ComponentActivity() {
         }
         phantom = player
         val previous = pendingClose
-        if (player == null && previous == null) createEmulation()
-        else lifecycleScope.launch {
+        lifecycleScope.launch {
             previous?.await()
             if (player != null) {
                 try {
@@ -198,7 +197,7 @@ open class EmulatorActivity : ComponentActivity() {
             .show()
     }
 
-    private fun createEmulation(frontendSaves: SaveLocation.FrontendSaves? = null, frontendProfile: String? = null) {
+    private suspend fun createEmulation(frontendSaves: SaveLocation.FrontendSaves? = null, frontendProfile: String? = null) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enterImmersive()
         if (phantom == null) EmuAssets.ensureInstalled(this)
@@ -248,6 +247,9 @@ open class EmulatorActivity : ComponentActivity() {
             Runtime.getRuntime().exit(0)
             return
         }
+        val stateInfo = SaveStateInfo(this, userSub, gameBase, romUri, romPath, frontendSaves)
+        val bootSlot = resolveBootSlot(stateInfo)
+        if (isFinishing || isDestroyed || isClosing) return
         if (!inited) {
             SettingsRepo.markCoreScale()
             SeedlessCore.attachSurface(this, com.seedlessds.app.BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT); inited = true
@@ -256,7 +258,6 @@ open class EmulatorActivity : ComponentActivity() {
 
         KeyMap.load(this)
         ControlLayout.load(this)
-        val stateInfo = SaveStateInfo(this, userSub, gameBase, romUri, romPath, frontendSaves)
         reconSlot.set(0)
         if (com.seedlessds.app.Recon.available) {
             com.seedlessds.app.Recon.rom("open", displayName)
@@ -303,6 +304,7 @@ open class EmulatorActivity : ComponentActivity() {
                     },
                     stateInfo = stateInfo,
                     onSaveState = { slot ->
+                        if (pauseAutosavePending()) return@EmulatorScreen false
                         if (MultiplayerSession.active) android.widget.Toast.makeText(this, AppR.string.multiplayer_operation_unavailable, android.widget.Toast.LENGTH_SHORT).show()
                         val ra = com.seedlessds.app.ra.RetroAchievements
                         reconSlot.set(slot)
@@ -316,6 +318,7 @@ open class EmulatorActivity : ComponentActivity() {
                         ok
                     },
                     onLoadState = { slot ->
+                        if (pauseAutosavePending()) return@EmulatorScreen false
                         if (MultiplayerSession.active) android.widget.Toast.makeText(this, AppR.string.multiplayer_operation_unavailable, android.widget.Toast.LENGTH_SHORT).show()
                         val ra = com.seedlessds.app.ra.RetroAchievements
                         ra.beginStateLoad()
@@ -367,9 +370,8 @@ open class EmulatorActivity : ComponentActivity() {
             }
         }
         applyOrientation()
-        startEmulation()
+        startEmulation(bootSlot)
         if (phantom == null && !firmwareBoot && com.seedlessds.app.ra.RetroAchievements.isEnabled()) {
-            val bootSlot = if (MultiplayerSession.active) -1 else intent.getIntExtra(EXTRA_LOAD_SLOT, -1)
             val bootBytes = if (bootSlot in 0..9) {
                 stateInfo.readSidecar(bootSlot)
             } else null
@@ -428,9 +430,16 @@ open class EmulatorActivity : ComponentActivity() {
         }
     }
 
-    private fun startEmulation() {
+    private suspend fun resolveBootSlot(info: SaveStateInfo): Int {
+        if (firmwareBoot || MultiplayerSession.active) return -1
+        val requested = intent.getIntExtra(EXTRA_LOAD_SLOT, -1)
+        if (requested != -1 || phantom != null || RuntimeControl.active || !SettingsRepo.current.autoload) return requested
+        return withContext(Dispatchers.IO) { info.latestSlot() }
+    }
+
+    private fun startEmulation(bootSlot: Int) {
         val cfg = SettingsRepo.current
-        val loadSlot = if (firmwareBoot || MultiplayerSession.active) -1 else intent.getIntExtra(EXTRA_LOAD_SLOT, -1)
+        val loadSlot = if (MultiplayerSession.active) -1 else bootSlot
         val t = Thread {
             val wifiLock = acquireMultiplayerWifiLock()
             try {
@@ -652,6 +661,7 @@ open class EmulatorActivity : ComponentActivity() {
     }
 
     private fun pauseEmulation() {
+        val wasForeground = appForeground
         commitPlayTime()
         stopCpuLoad()
         appForeground = false
@@ -665,6 +675,9 @@ open class EmulatorActivity : ComponentActivity() {
             if (inited) SeedlessCore.audioVolume(0)
         }
         refreshPauseState()
+        if (wasForeground && canPauseAutosave() && !SeedlessCore.stateSaving()) {
+            SeedlessCore.stateSave(SaveStateInfo.PAUSE_AUTOSAVE_SLOT, false)
+        }
         if (::glView.isInitialized) glView.onPause()
         refreshExternalMode()
         if (inited && phantom == null && !isFinishing && !isClosing) showResumeNotification()
@@ -734,8 +747,26 @@ open class EmulatorActivity : ComponentActivity() {
         closeEmulation()
     }
 
+    private fun canPauseAutosave(): Boolean =
+        inited && emuThread?.isAlive == true && !booting && !firmwareBoot && phantom == null &&
+            !RuntimeControl.active && !MultiplayerSession.active && SettingsRepo.current.autosaveMode == 1 &&
+            SeedlessCore.frameWord() and 0xffff == 0
+
+    private fun pauseAutosavePending(): Boolean =
+        SeedlessCore.stateSaving() && SeedlessCore.stateSlot() == SaveStateInfo.PAUSE_AUTOSAVE_SLOT
+
+    private fun awaitStateWriter(deadline: Long): Boolean {
+        while (SeedlessCore.stateSaving() && emuThread?.isAlive == true &&
+            android.os.SystemClock.elapsedRealtime() < deadline) {
+            Thread.sleep(10)
+        }
+        return emuThread?.isAlive == true && !SeedlessCore.stateSaving()
+    }
+
     private fun closeEmulation() {
         if (isClosing || !inited) return
+        val saveOnExit = appForeground && canPauseAutosave()
+        val pauseSavePending = pauseAutosavePending()
         isClosing = true
         microphone.detachGame()
         val completion = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -755,6 +786,14 @@ open class EmulatorActivity : ComponentActivity() {
             try {
                 if (::glView.isInitialized) glView.awaitRenderingStopped()
                 rumble?.join()
+                if (saveOnExit || pauseSavePending) {
+                    val deadline = android.os.SystemClock.elapsedRealtime() + 5000
+                    val ready = awaitStateWriter(deadline)
+                    if (!ready || (saveOnExit &&
+                            (!SeedlessCore.stateSave(SaveStateInfo.PAUSE_AUTOSAVE_SLOT, false) || !awaitStateWriter(deadline)))) {
+                        com.seedlessds.app.AppLog.w(TAG, "Pause autosave did not complete")
+                    }
+                }
                 SeedlessCore.quit()
                 emuThread?.join()
                 SeedlessCore.release()
