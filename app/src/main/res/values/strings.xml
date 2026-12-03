@@ -831,4 +831,6 @@
     <string name="screen_gap_small">Small</string>
     <string name="screen_gap_large">Large</string>
     <string name="library_single_rom_save_location">Open this file with saves in app storage? To use saves beside the ROM, cancel and add its folder to the library.</string>
+    <string name="settings_slide_face_buttons">Slide between face buttons</string>
+    <string name="settings_slide_face_buttons_description">Slide one finger between A, B, X and Y, pressing one button at a time.</string>
 </resources>

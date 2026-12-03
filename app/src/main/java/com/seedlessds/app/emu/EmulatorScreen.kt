@@ -1027,7 +1027,7 @@ private fun ControlsOverlay(
                 RoundedCornerShape(10.dp), alpha, haptic, editMode, style) { glView.setButton(C.R, it) }
 
             if (isVisible("dpad")) Dpad(Modifier.align(safe(Alignment.BottomStart, "dpad")).ctrl("dpad").padding(16.dp), glView, alpha, haptic, editMode, style)
-            if (isVisible("face")) FaceButtons(Modifier.align(safe(Alignment.BottomEnd, "face")).ctrl("face").padding(16.dp), glView, alpha, haptic, editMode, style)
+            if (isVisible("face")) FaceButtons(Modifier.align(safe(Alignment.BottomEnd, "face")).ctrl("face").padding(16.dp), glView, alpha, haptic, editMode, style, settings.slideFaceButtons)
 
             val configuration = LocalConfiguration.current
             val startSelectLift = if (seam == null && configuration.orientation == Configuration.ORIENTATION_PORTRAIT &&
@@ -1119,7 +1119,11 @@ private fun dpadMask(p: Offset, size: IntSize, noDiagonals: Boolean): Int {
 }
 
 @Composable
-private fun FaceButtons(modifier: Modifier, glView: DsGlView, alpha: Float, haptic: () -> Unit, editMode: Boolean, style: Int) {
+private fun FaceButtons(modifier: Modifier, glView: DsGlView, alpha: Float, haptic: () -> Unit, editMode: Boolean, style: Int, slide: Boolean) {
+    if (slide && !editMode) {
+        SlidingFaceButtons(modifier, glView, alpha, haptic, style)
+        return
+    }
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val C = EmulatorActivity
     val s = 56.dp
@@ -1131,6 +1135,82 @@ private fun FaceButtons(modifier: Modifier, glView: DsGlView, alpha: Float, hapt
             PadButton(uiContext.getString(R.string.button_a), Modifier.size(s), CircleShape, alpha, haptic, editMode, style) { glView.setButton(C.A, it) }
         }
         PadButton(uiContext.getString(R.string.button_b), Modifier.size(s), CircleShape, alpha, haptic, editMode, style) { glView.setButton(C.B, it) }
+    }
+}
+
+private class FaceSlideState(private val glView: DsGlView) {
+    private val contacts = mutableMapOf<androidx.compose.ui.input.pointer.PointerId, Int>()
+    var mask by mutableIntStateOf(0)
+        private set
+
+    fun update(id: androidx.compose.ui.input.pointer.PointerId, button: Int) {
+        if (button == 0) contacts.remove(id) else contacts[id] = button
+        val next = contacts.values.fold(0) { acc, bit -> acc or bit }
+        val previous = mask
+        mask = next
+        listOf(EmulatorActivity.X, EmulatorActivity.Y, EmulatorActivity.A, EmulatorActivity.B).forEachIndexed { index, key ->
+            val bit = 1 shl index
+            if ((previous and bit) != (next and bit)) glView.setButton(key, (next and bit) != 0)
+        }
+    }
+}
+
+@Composable
+private fun SlidingFaceButtons(modifier: Modifier, glView: DsGlView, alpha: Float, haptic: () -> Unit, style: Int) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val state = remember(glView) { FaceSlideState(glView) }
+    val s = 56.dp
+    @Composable fun Button(label: Int, col: Int, row: Int, bit: Int) {
+        val (bg, pressedBg, fg) = padColors(style)
+        val currentHaptic by androidx.compose.runtime.rememberUpdatedState(haptic)
+        Box(Modifier.size(s).androidx_alpha(alpha).background(if (state.mask and bit != 0) pressedBg else bg, CircleShape)
+            .pointerInput(state, col, row) {
+                val owned = mutableSetOf<androidx.compose.ui.input.pointer.PointerId>()
+                try {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            for (change in event.changes) {
+                                if (change.pressed && !change.previousPressed && change.position.x >= 0 && change.position.y >= 0 && change.position.x < size.width && change.position.y < size.height) {
+                                    owned.add(change.id)
+                                    currentHaptic()
+                                }
+                                if (change.id !in owned) continue
+                                if (!change.pressed) {
+                                    state.update(change.id, 0)
+                                    owned.remove(change.id)
+                                } else {
+                                    val x = change.position.x + col * size.width
+                                    val y = change.position.y + row * size.height
+                                    val cx = kotlin.math.floor(x / size.width).toInt()
+                                    val cy = kotlin.math.floor(y / size.height).toInt()
+                                    val target = when {
+                                        cx == 1 && cy == 0 -> 1
+                                        cx == 0 && cy == 1 -> 2
+                                        cx == 2 && cy == 1 -> 4
+                                        cx == 1 && cy == 2 -> 8
+                                        else -> 0
+                                    }
+                                    state.update(change.id, target)
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    owned.forEach { state.update(it, 0) }
+                }
+            }, contentAlignment = Alignment.Center) {
+            Text(context.getString(label), color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Button(R.string.button_x, 1, 0, 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(R.string.button_y, 0, 1, 2)
+            Spacer(Modifier.width(s))
+            Button(R.string.button_a, 2, 1, 4)
+        }
+        Button(R.string.button_b, 1, 2, 8)
     }
 }
 

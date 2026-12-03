@@ -540,6 +540,8 @@ fun SettingsScreen(
         s.hideControlsWithGamepad) { set(s.copy(hideControlsWithGamepad = it)) }
     SwitchRow(uiContext.getString(R.string.settings_vibrate_on_press), uiContext.getString(R.string.settings_vibrates_when_touching_the_touch_buttons),
         s.hapticFeedback) { set(s.copy(hapticFeedback = it)) }
+    SwitchRow(uiContext.getString(R.string.settings_slide_face_buttons), uiContext.getString(R.string.settings_slide_face_buttons_description),
+        s.slideFaceButtons) { set(s.copy(slideFaceButtons = it)) }
     SwitchRow(uiContext.getString(R.string.settings_no_d_pad_diagonals), uiContext.getString(R.string.settings_the_d_pad_registers_only_4_directions_no),
         s.noDiagonals) { set(s.copy(noDiagonals = it)) }
     SwitchRow(uiContext.getString(R.string.settings_presses_touch_the_screen), uiContext.getString(R.string.settings_a_touch_button_also_registers_a_tap_on_the_ds),

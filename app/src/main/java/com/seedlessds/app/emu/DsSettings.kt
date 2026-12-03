@@ -58,6 +58,7 @@ data class DsSettings(
     val touchThrough: Boolean = false,
     val lowLatency: Boolean = false,
     val noDiagonals: Boolean = false,
+    val slideFaceButtons: Boolean = false,
     val appLogFile: Boolean = false,
     val menuButtonPos: Int = 0,
     val dpadModifier: Float = 1.6f,
@@ -283,6 +284,7 @@ object SettingsRepo {
             touchThrough = p.getBoolean("_TouchThrough", d.touchThrough),
             lowLatency = p.getBoolean("_LowLatency", d.lowLatency),
             noDiagonals = p.getBoolean("_NoDiagonals", d.noDiagonals),
+            slideFaceButtons = p.getBoolean("_SlideFaceButtons", d.slideFaceButtons),
             appLogFile = p.getBoolean("_AppLogFile", d.appLogFile),
             menuButtonPos = p.getInt("_MenuButtonPos", d.menuButtonPos),
             dpadModifier = p.getFloat("_DpadModifier", d.dpadModifier),
@@ -381,6 +383,7 @@ object SettingsRepo {
             putBoolean("_TouchThrough", s.touchThrough)
             putBoolean("_LowLatency", s.lowLatency)
             putBoolean("_NoDiagonals", s.noDiagonals)
+            putBoolean("_SlideFaceButtons", s.slideFaceButtons)
             putBoolean("_AppLogFile", s.appLogFile)
             putInt("_MenuButtonPos", s.menuButtonPos)
             putFloat("_DpadModifier", s.dpadModifier)
@@ -483,6 +486,7 @@ object SettingsRepo {
         db("_TouchThrough", s.touchThrough, b.touchThrough)
         db("_LowLatency", s.lowLatency, b.lowLatency)
         db("_NoDiagonals", s.noDiagonals, b.noDiagonals)
+        db("_SlideFaceButtons", s.slideFaceButtons, b.slideFaceButtons)
         db("_AppLogFile", s.appLogFile, b.appLogFile)
         di("_MenuButtonPos", s.menuButtonPos, b.menuButtonPos)
         df("_DpadModifier", s.dpadModifier, b.dpadModifier)
