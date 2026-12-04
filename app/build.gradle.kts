@@ -13,7 +13,7 @@ val coreDir = (project.findProperty("coreDir") as String?)
 android {
     namespace = "com.seedlessds.app"
     compileSdk = 36
-    ndkVersion = "25.2.9519653"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "com.seedlessds.app"
