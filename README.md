@@ -1,26 +1,52 @@
 # SeedlessDS
 
-A Nintendo DS emulator for Android handhelds with physical controls, including devices with two displays.
-
-SeedlessDS is the smaller sibling of WatermelonDS: the same watermelon idea, with the seeds taken out.
-
 <p align="center">
-<img width="350" height="300" alt="SeedlessDS library" src="https://github.com/user-attachments/assets/9e9fbcee-28d5-4938-8b81-bbf5eb30fc36" />
-<img width="350" height="300" alt="SeedlessDS interface" src="https://github.com/user-attachments/assets/74c48268-3037-4c81-9abe-400f0b790b9f" />
-<img width="350" height="300" alt="SeedlessDS settings" src="https://github.com/user-attachments/assets/b23fb273-9a10-4244-b2b5-f05003c48c4d" />
+  <img src=".github/images/readme/readme-header.png" width="900" alt="SeedlessDS — Controller-first Nintendo DS emulation" />
 </p>
 
-> **Current status:** `1.0.1`. The Android app uses [SeedlessCoreDS](core/README.md), a Nintendo DS emulation library reconstructed from DraStic r2.6.0.4a and built from source. The original DraStic APK and prebuilt core are not required to build or run SeedlessDS.
+A controller-first Nintendo DS emulator for ARM64 Android handhelds, with flexible single- and dual-screen layouts. SeedlessDS uses a lighter core that prioritizes performance over emulation accuracy.
+
+<p align="center">
+  <a href="https://github.com/SapphireRhodonite/SeedlessDS/releases/latest"><img src=".github/images/readme/github-download-apk.png" width="147" alt="Download APK on GitHub" /></a>
+  <a href="https://play.google.com/apps/testing/com.seedlessds.app.playstore"><img src=".github/images/readme/play.png" width="147" alt="Play beta" /></a>
+  <a href="#install-and-update"><img src=".github/images/readme/obtainium-official.png" width="147" alt="Get it on Obtainium" /></a>
+  <a href="https://github.com/SapphireRhodonite/SeedlessDS/issues/new/choose"><img src=".github/images/readme/report.png" width="147" alt="Report a bug" /></a>
+</p>
+
+[Install and update](#install-and-update) · [Quick start](#quick-start) · [Release notes](https://github.com/SapphireRhodonite/SeedlessDS/releases) · [Build from source](#build-from-source)
+
+<p align="center">
+  <img src=".github/images/readme/library.jpg" width="255" alt="SeedlessDS game library showing Mario Kart DS and Phantom Hourglass" />
+  <img src=".github/images/readme/mario-kart-ds.jpg" width="255" alt="Mario Kart DS title menu and touch controls in SeedlessDS" />
+</p>
+
+## Install and update
+
+| Channel | How to get it |
+| --- | --- |
+| **GitHub APK** | Open the [latest stable release](https://github.com/SapphireRhodonite/SeedlessDS/releases/latest) and download the APK from **Assets**, not the source archive. |
+| **Obtainium** | Install [Obtainium](https://github.com/ImranR98/Obtainium), choose **Add App**, and paste `https://github.com/SapphireRhodonite/SeedlessDS`. Use the GitHub APK and leave pre-releases off for stable updates. |
+| **Google Play** | [Request access to the closed beta group](https://groups.google.com/g/sapphire-lair-play-beta/about), then [join the SeedlessDS test](https://play.google.com/apps/testing/com.seedlessds.app.playstore) from the same Google account. |
+
+GitHub and Google Play use different app IDs. Both can be installed, but Android treats them as separate apps, with separate settings and app-private storage. Back up your saves before switching channels. SeedlessDS requires an ARM64 Android device. Check the release notes for installation requirements and known limitations.
+
+## Quick start
+
+1. Open the app and add the folder that contains your own DS games. No games are included.
+2. Open a game. Use the pause menu to change the layout or adjust **Dual Screen Presets** on a compatible device.
+3. For local play, start from **Multiplayer** in the library and host or join a room before using the game's own local multiplayer menu. Cross-play with [WatermelonDS](https://github.com/SapphireRhodonite/WatermelonDS) is available for compatible games; it does not mean all games or editions can play together.
+
+### Which emulator should I use?
+
+Both emulators are controller-first. Choose **SeedlessDS** for better performance on lower-powered Android handhelds, with some trade-offs in emulation accuracy. Choose [WatermelonDS](https://github.com/SapphireRhodonite/WatermelonDS) when faithful Nintendo DS emulation matters most, especially with its Vulkan renderer.
 
 ## What it is
 
 SeedlessDS combines a game library, settings, input mapping, save states, cheats and RetroAchievements with a renderer for one or two physical displays. The Android frontend and reconstructed core communicate through JNI and the core's C API.
 
-## Why SeedlessDS exists
+Performance depends on the game, device and internal resolution. Start at native resolution if you need to establish a baseline.
 
-The project focuses on Android handhelds where emulation performance and physical controls matter. It complements the melonDS-based WatermelonDS project with a different core. Performance depends on the game, device and internal resolution; higher resolutions require more processing power.
-
-## The differentiator
+## Displays and controls
 
 ### DualScreen Presets
 
@@ -35,6 +61,10 @@ The app coordinates each emulated frame and its presentation through EGL/OpenGL 
 The interface supports D-pad navigation, shoulder-button tab switching and configurable emulator shortcuts. On supported dual-display layouts, the second panel can show information about the selected item.
 
 ## Features
+
+### Local multiplayer
+
+- Host or join local rooms, with cross-play between SeedlessDS and WatermelonDS.
 
 ### Library
 
@@ -83,8 +113,7 @@ The app recognizes `.nds`, `.dsi`, `.srl` and `.ids` game files and includes arc
 | App helpers and achievements | `libseedless_bridge.so` and rcheevos |
 | Display and audio | EGL/OpenGL ES and OpenSL ES |
 | Supported ABI | `arm64-v8a` |
-| Android | API 21 minimum; API 35 compile/target SDK |
-| Version | `1.0.1`, version code 111 |
+| Minimum Android API | 21 for GitHub APK; 24 for Google Play |
 
 ### Build from source
 
@@ -122,14 +151,16 @@ Games and original Nintendo BIOS/firmware images are not included. The app inclu
 
 ## Current known notes
 
-- This release supports ARM64 Android devices.
+- SeedlessDS supports ARM64 Android devices.
 - Game compatibility, performance and dual-display behavior vary by device.
 - RetroAchievements and archive handling need further compatibility testing.
 - The interface is still being refined.
 
 ## Reporting issues
 
-Include the device model, Android version, game, internal resolution, display layout, input method and whether RetroAchievements was enabled. Add reproduction steps and, where useful, screenshots or logs. Do not attach games, BIOS images, firmware or signing credentials.
+[Report a bug or suggest a feature](https://github.com/SapphireRhodonite/SeedlessDS/issues/new/choose). For a bug, include the exact app build, device model, Android version, steps, and what you expected versus what happened. Add a redacted log or screenshot when it helps. Do not upload game files, BIOS or firmware.
+
+Development updates and community posts are on [Sapphire Rhodonite’s Patreon](https://www.patreon.com/SapphireRhodonite).
 
 ## License
 
