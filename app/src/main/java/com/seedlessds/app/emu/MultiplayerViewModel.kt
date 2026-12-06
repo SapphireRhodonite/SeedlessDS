@@ -78,6 +78,54 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
     val page = MutableStateFlow(MultiplayerPage.HUB)
     val focus = MutableStateFlow<MultiplayerFocus?>(null)
 
+    private val guest = MutableStateFlow<GuestTitles?>(null)
+    internal val guestTitles = guest.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            room.collect { state ->
+                val key = state.guestKey()
+                if (key != guest.value?.key) {
+                    guest.value?.log("room_changed")
+                    guest.value = key?.let(::GuestTitles)
+                    guest.value?.log("lobby_linked")
+                    if (state?.role == MultiplayerRoom.Role.GUEST) shareGame(false)
+                }
+            }
+        }
+    }
+
+    internal fun current(titles: GuestTitles) =
+        guest.value === titles && room.value.guestKey() == titles.key &&
+            !busy.value && !status.value.optBoolean("interrupted") &&
+            players(status.value).let { it.isEmpty() || it.any { seat -> seat.host && seat.status != 4 } }
+
+    internal suspend fun validGuestTitle(titles: GuestTitles, game: LibraryGame): Boolean {
+        if (!current(titles) || titleKind(titles.host, game.cartridge) == null) return false
+        val valid = withContext(Dispatchers.IO) {
+            libraryLock.withLock {
+                val local = roms.value.firstOrNull { it.entry == game.entry && it.cartridge == game.cartridge }
+                    ?: return@withLock false
+                if (local.entry.folder !in RomLibrary.folders(context)) return@withLock false
+                val id = try {
+                    CartridgeId.read(context, local.entry, catalog)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (id != local.cartridge) {
+                    cartridgeIndex.invalidate(local.uri)
+                    mutableRoms.value = if (id?.unitCode == 3) roms.value - local
+                        else roms.value.map { if (it.uri == local.uri) it.copy(cartridge = id) else it }
+                    return@withLock false
+                }
+                true
+            }
+        }
+        return valid && current(titles)
+    }
+
     internal suspend fun gameCatalog(): MultiplayerCatalog = withContext(Dispatchers.IO) { catalog }
 
     private fun loadRoms() {

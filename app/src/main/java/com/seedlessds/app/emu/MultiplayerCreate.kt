@@ -269,7 +269,7 @@ fun MultiplayerCreate(
 }
 
 @Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit, total: Int, focused: Boolean, modifier: Modifier) {
+internal fun SearchField(query: String, onQuery: (String) -> Unit, total: Int, focused: Boolean, modifier: Modifier) {
     val colors = seedless
     val focusManager = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current

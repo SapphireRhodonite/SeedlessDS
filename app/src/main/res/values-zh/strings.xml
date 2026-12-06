@@ -714,4 +714,15 @@
     <string name="library_single_rom_save_location">要打开此文件并使用应用存储中的存档吗？如需使用 ROM 所在目录的存档，请取消并将该文件夹添加到游戏库。</string>
     <string name="settings_slide_face_buttons">在动作按钮间滑动</string>
     <string name="settings_slide_face_buttons_description">一根手指在 A、B、X、Y 间滑动，每次只按一个按钮。</string>
+    <string name="mp_compatible_short">兼容游戏</string>
+    <string name="mp_choose_compatible">选择兼容的游戏</string>
+    <string name="mp_other_games">其他游戏…</string>
+    <string name="mp_compatible_title">兼容的游戏</string>
+    <string name="mp_exact_title">匹配的游戏</string>
+    <string name="mp_experimental_title">实验性组合 · 请手动打开</string>
+    <string name="mp_no_local_titles">游戏库中没有匹配的游戏。</string>
+    <string name="mp_try_title">要尝试这款游戏吗？</string>
+    <string name="mp_try_warning">这个组合可能无法联机。请查看游戏说明书，确认是否兼容。</string>
+    <string name="mp_try_game">尝试游戏</string>
+    <string name="mp_revision">修订版 %1$d</string>
 </resources>

@@ -238,4 +238,15 @@
     <string name="mp_wfc_mode_unconfirmed">WFC · local mode unconfirmed</string>
     <string name="mp_mode_unconfirmed">Mode unconfirmed</string>
     <string name="mp_selection_changed">The selected cartridge changed. Choose a game from the list.</string>
+    <string name="mp_compatible_short">Compatible</string>
+    <string name="mp_choose_compatible">Choose a compatible title</string>
+    <string name="mp_other_games">Other games…</string>
+    <string name="mp_compatible_title">Compatible title</string>
+    <string name="mp_exact_title">Matching title</string>
+    <string name="mp_experimental_title">Experimental · open manually</string>
+    <string name="mp_no_local_titles">No matching titles in your library.</string>
+    <string name="mp_try_title">Try this game?</string>
+    <string name="mp_try_warning">This combination may not work. Check the game manuals for compatibility.</string>
+    <string name="mp_try_game">Try game</string>
+    <string name="mp_revision">Rev. %1$d</string>
 </resources>
