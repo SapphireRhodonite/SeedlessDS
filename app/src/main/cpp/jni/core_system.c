@@ -445,6 +445,7 @@ Java_com_seedlessds_core_SeedlessCore_loadRom(JNIEnv *env, jclass cls, jstring p
             (*env)->ExceptionClear(env);
     }
 
+    nds_take_archive_memory_limit();
     if (observer.callback != NULL)
         ok = nds_load_rom_observed(g_nds, &open, hash_opened_rom, &observer);
     else
@@ -453,6 +454,14 @@ Java_com_seedlessds_core_SeedlessCore_loadRom(JNIEnv *env, jclass cls, jstring p
         (*env)->DeleteLocalRef(env, observer.callback_class);
     (*env)->ReleaseStringUTFChars(env, path, utf);
     return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_seedlessds_core_SeedlessCore_takeArchiveMemoryLimit(JNIEnv *env, jclass cls)
+{
+    (void)env;
+    (void)cls;
+    return nds_take_archive_memory_limit() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL

@@ -178,6 +178,7 @@
     <string name="emu_emulation">"Emulation"</string>
     <string name="emu_failed_to_load_rom">"Failed to load ROM"</string>
     <string name="emu_game_paused_tap_to_resume">"Game paused — tap to resume"</string>
+    <string name="emu_archive_memory_limit">This 7z archive needs more memory than SeedlessDS can safely use. Free up memory and try again, or extract the .nds file and open it directly.</string>
     <string name="emu_load_error_description">"The ROM may be corrupt or in an unsupported format. If it\'s an encrypted ROM, it needs the real Nintendo BIOS (install it in Settings › System tools)."</string>
     <string name="external_continue_from_slot">"  ·  continue from slot %1$d"</string>
     <string name="external_detail_suffix" translatable="false">"  ·  %1$s"</string>

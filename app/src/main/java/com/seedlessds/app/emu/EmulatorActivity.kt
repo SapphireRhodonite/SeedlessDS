@@ -455,8 +455,9 @@ open class EmulatorActivity : ComponentActivity() {
                 val clock = if (cfg.customClockEnable) cfg.customClock else -1L
                 val ok = if (firmwareBoot) SeedlessCore.loadFirmware(cfg.pack(), clock)
                     else SeedlessCore.loadRom(romKey, loadSlot, cfg.pack(), 0, false, clock, raGeneration)
+                val memoryLimited = !firmwareBoot && SeedlessCore.takeArchiveMemoryLimit()
                 com.seedlessds.app.AppLog.i(TAG, "startGame returned ok=$ok")
-                if (!ok) runOnUiThread { showLoadError() }
+                if (!ok) runOnUiThread { showLoadError(memoryLimited) }
             } catch (e: Throwable) { com.seedlessds.app.AppLog.e(TAG, "startGame failed", e); runOnUiThread { showLoadError() } }
             finally {
                 try { if (wifiLock?.isHeld == true) wifiLock.release() }
@@ -533,12 +534,16 @@ open class EmulatorActivity : ComponentActivity() {
     private fun stopCpuLoad() { cpuLoadRunning = false }
 
     private var errorShown = false
-    private fun showLoadError() {
+    private fun showLoadError(memoryLimited: Boolean = false) {
         if (errorShown || isFinishing || isClosing) return
         errorShown = true
         android.app.AlertDialog.Builder(this)
             .setTitle(getString(if (firmwareBoot) AppR.string.multiplayer_firmware_load_failed else AppR.string.emu_failed_to_load_rom))
-            .setMessage(getString(if (firmwareBoot) AppR.string.multiplayer_firmware_load_error else AppR.string.emu_load_error_description))
+            .setMessage(when {
+                firmwareBoot -> AppR.string.multiplayer_firmware_load_error
+                memoryLimited -> AppR.string.emu_archive_memory_limit
+                else -> AppR.string.emu_load_error_description
+            })
             .setCancelable(false)
             .setPositiveButton(getString(AppR.string.common_ok)) { _, _ -> finish() }
             .show()

@@ -145,6 +145,7 @@
     <string name="emu_emulation">"模拟"</string>
     <string name="emu_failed_to_load_rom">"无法加载 ROM"</string>
     <string name="emu_game_paused_tap_to_resume">"游戏已暂停 — 点按以继续"</string>
+    <string name="emu_archive_memory_limit">解压此 7z 文件所需的内存超出了 SeedlessDS 可安全使用的范围。请释放内存后重试，或先解压出 .nds 文件再直接打开。</string>
     <string name="emu_load_error_description">"ROM 可能已损坏或格式不受支持。如果 ROM 已加密，则需要真实的任天堂 BIOS（可在设置 › 系统工具中安装）。"</string>
     <string name="external_continue_from_slot">"  ·  从存档位 %1$d 继续"</string>
     <string name="external_empty_press_to_save">"空 - 按下以保存"</string>
