@@ -640,11 +640,11 @@ private fun sortLabel(uiContext: android.content.Context, mode: RomLibrary.Sorti
     RomLibrary.Sorting.MOST_PLAYED -> uiContext.getString(R.string.library_most_played)
 }
 
-private val NonAscii = Regex("[^\\p{ASCII}]")
+private val LatinDiacritics = Regex("(?<=[A-Za-z])\\p{M}+")
 
 private fun normalizeForSearch(input: String): String =
     java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFD)
-        .replace(NonAscii, "")
+        .replace(LatinDiacritics, "")
         .lowercase()
 
 private fun folderPath(uri: android.net.Uri): String =
