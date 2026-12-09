@@ -1,0 +1,17 @@
+<resources>
+  <string name="layout_editor_delete">删除</string>
+  <string name="layout_editor_close">关闭</string>
+  <string name="layout_editor_add_component">添加组件</string>
+  <string name="layout_editor_label_size">大小</string>
+  <string name="layout_editor_label_width">宽度</string>
+  <string name="layout_editor_label_height">高度</string>
+  <string name="layout_editor_label_alpha">透明度</string>
+  <string name="layout_editor_label_aspect_ratio">宽高比：</string>
+  <string name="layout_editor_above_other_screen">在其它界面上方</string>
+  <string name="layout_editor_center_horizontal">水平居中</string>
+  <string name="layout_editor_center_vertical">垂直居中</string>
+  <string name="layout_editor_menu">菜单</string>
+  <string name="layout_editor_label_position">位置</string>
+  <string name="layout_editor_button_mode">按键模式</string>
+  <string name="layout_editor_input_slot2_analog">Slot-2 模拟摇杆</string>
+</resources>

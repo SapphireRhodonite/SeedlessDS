@@ -125,6 +125,7 @@ fun SeedlessScreenScaffold(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     hints: List<GamepadHint> = defaultScreenHints(),
+    translucent: Boolean = false,
     actions: @Composable (RowScopeShim.() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
@@ -132,10 +133,10 @@ fun SeedlessScreenScaffold(
     val colors = seedless
     Scaffold(
         modifier = modifier,
-        containerColor = colors.bg,
+        containerColor = if (translucent) androidx.compose.ui.graphics.Color.Transparent else colors.bg,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            Column(Modifier.background(colors.bg).statusBarsPadding()) {
+            Column(Modifier.background(if (translucent) androidx.compose.ui.graphics.Color.Transparent else colors.bg).statusBarsPadding()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -187,7 +188,7 @@ fun SeedlessScreenScaffold(
         },
         bottomBar = {
             GamepadHintsFooter(
-                modifier = Modifier.background(colors.bg).navigationBarsPadding(),
+                modifier = Modifier.background(if (translucent) androidx.compose.ui.graphics.Color.Transparent else colors.bg).navigationBarsPadding(),
                 hints = hints,
             )
         },

@@ -107,7 +107,10 @@ class MainActivity : ComponentActivity() {
                     var settingsGameKey by remember { mutableStateOf<String?>(null) }
 
                     if (inSettings) {
-                        SettingsHost(gameKey = settingsGameKey, onEnableMicrophone = microphone::requestFromSettings) { inSettings = false }
+                        SettingsHost(gameKey = settingsGameKey, onEnableMicrophone = microphone::requestFromSettings) {
+                            inSettings = false
+                            refreshExternalInfo()
+                        }
                     } else {
                         LibraryScreen(
                             refreshKey = refresh.intValue,
@@ -169,12 +172,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshExternalInfo()
+        refresh.intValue++
+    }
+
+    private fun refreshExternalInfo() {
+        if (SettingsRepo.mirrorsOutput(this)) {
+            externalInfo.detach()
+            return
+        }
         externalInfo.attach()
         externalInfo.setContent {
             val block = ExternalInfoBus.content.value
             if (block != null) block() else ExternalIdleInfo()
         }
-        refresh.intValue++
     }
 
     private fun launchRom(uri: Uri, name: String, takePerm: Boolean, loadSlot: Int) {

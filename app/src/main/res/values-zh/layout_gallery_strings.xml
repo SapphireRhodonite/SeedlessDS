@@ -1,0 +1,8 @@
+<resources>
+  <string name="layout_gallery_preview">预览</string>
+  <string name="layout_gallery_action_backgrounds_new">添加背景</string>
+  <string name="layout_gallery_background_add_processing_failed">无法打开此背景图片</string>
+  <string name="layout_gallery_background_deleted">已移除背景</string>
+  <string name="layout_gallery_background_name">背景名称</string>
+  <string name="layout_gallery_backgrounds">背景</string>
+</resources>

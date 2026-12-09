@@ -1,0 +1,112 @@
+package com.seedlessds.app.layouteditor
+
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.seedlessds.app.R
+import com.seedlessds.app.layouteditor.domain.model.layout.LayoutConfiguration
+import com.seedlessds.app.layouteditor.ui.layouts.ui.LayoutsScreenContent
+import com.seedlessds.app.layouteditor.ui.theme.MelonTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun ProfileSettings(game: String?, settings: com.seedlessds.app.emu.DsSettings, onSelectionChanged: suspend () -> Unit, onBack: () -> Unit) {
+    val independentPanels = rememberEditorDisplays() != null && settings.extDisplayType != 0
+    val preset = if (independentPanels) settings.dualScreenPreset != 0 else com.seedlessds.app.emu.OptionalLayoutTemplate.supports(settings.singlePanelPreset)
+    val context = LocalContext.current
+    val store = remember(context) { LayoutProfiles(context) }
+    val scope = rememberCoroutineScope()
+    var selection by remember(game, independentPanels) { mutableStateOf<LayoutProfiles.Selection?>(null) }
+    var editing by remember(game, independentPanels) { mutableStateOf<LayoutConfiguration?>(null) }
+    fun refresh(action: suspend () -> Unit = {}) {
+        scope.launch {
+            try {
+                action()
+                selection = store.selection(game, independentPanels)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) {
+                Toast.makeText(context, R.string.layout_profile_storage_error, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    LaunchedEffect(store, game, independentPanels) { refresh() }
+    BackHandler(onBack = onBack)
+    editing?.let { current ->
+        ProfileEditor(current, null, independentPanels,
+            save = { layout, copy ->
+                val saved = store.save(layout, copy, game, copy || current.id == null, independentPanels)
+                if (saved == store.selection(game, independentPanels).effective?.id) onSelectionChanged()
+            },
+            done = { editing = null; refresh() })
+        return
+    }
+    val data = selection ?: return
+    val back by rememberUpdatedState(onBack)
+    DisposableEffect(Unit) {
+        val route: (Int) -> Boolean = { key ->
+            if (com.seedlessds.app.emu.MenuKeyRouter.isCancel(key)) { back(); true } else false
+        }
+        com.seedlessds.app.emu.MenuKeyRouter.handler = route
+        onDispose {
+            if (com.seedlessds.app.emu.MenuKeyRouter.handler === route) com.seedlessds.app.emu.MenuKeyRouter.handler = null
+        }
+    }
+    val default = LayoutConfiguration.newCustom().copy(id = LayoutConfiguration.DEFAULT_ID,
+        name = stringResource(R.string.layout_profile_system), type = LayoutConfiguration.LayoutType.DEFAULT)
+    val inherit = default.copy(id = null, name = stringResource(R.string.layout_profile_inherit))
+    MelonTheme {
+        LayoutsScreenContent(
+            layouts = (if (game == null) listOf(default) else listOf(inherit, default)) + data.layouts,
+            selectedLayoutId = if (preset) null else data.selected ?: if (game == null) LayoutConfiguration.DEFAULT_ID else null,
+            markSelection = !preset,
+            onLayoutSelected = { id ->
+                refresh {
+                    store.select(game, id, independentPanels)
+                    onSelectionChanged()
+                }
+            },
+            onCreateLayout = { editing = LayoutConfiguration.newCustom() },
+            onEditLayout = { id -> editing = data.layouts.firstOrNull { it.id == id } },
+            onDeleteLayout = { layout -> layout.id?.let { refresh { store.remove(it); if (!preset && it == data.effective?.id) onSelectionChanged() } } },
+            onUndoDelete = { layout -> refresh { store.merge(listOf(layout)) } },
+            onBackClick = onBack,
+        )
+    }
+}
+
+@Composable
+internal fun rememberProfileTransfers(): Pair<() -> Unit, () -> Unit> {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember(context) { LayoutProfiles(context) }
+    fun transfer(work: suspend () -> Unit) {
+        scope.launch {
+            val message = try {
+                withContext(Dispatchers.IO) { work() }
+                R.string.layout_profile_transfer_complete
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { R.string.layout_profile_storage_error }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+    val read = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) transfer {
+            val json = requireNotNull(context.contentResolver.openInputStream(uri)).bufferedReader().use { it.readText() }
+            store.merge(LayoutProfiles.decode(json))
+        }
+    }
+    val write = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) transfer {
+            val json = LayoutProfiles.encode(store.selection().layouts)
+            requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(json) }
+        }
+    }
+    return { read.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } to { write.launch("layouts.json") }
+}

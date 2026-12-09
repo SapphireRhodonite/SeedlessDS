@@ -3,6 +3,7 @@ package com.seedlessds.app.emu
 import com.seedlessds.app.R
 import com.seedlessds.core.SeedlessCore
 
+import coil.imageLoader
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -128,15 +129,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.seedlessds.app.layouteditor.domain.model.layout.LayoutComponent
+import com.seedlessds.app.layouteditor.LayoutProfiles
+import com.seedlessds.app.layouteditor.rememberEditorDisplays
+import com.seedlessds.app.layouteditor.playLayout
+import com.seedlessds.app.layouteditor.ProfileEditor
+import com.seedlessds.app.layouteditor.domain.model.layout.LayoutConfiguration
+import com.seedlessds.app.layouteditor.domain.model.layout.UILayout
+import com.seedlessds.app.layouteditor.domain.model.layout.ScreenLayout
 import kotlin.math.roundToInt
 
 private enum class Overlay { NONE, MENU, SETTINGS, SETTINGS_GAME, STATE_SAVE, STATE_LOAD, CHEATS, KEYMAP, MAPPING_INFO, SYSTEM_TOOLS, HELP, ACHIEVEMENTS, LEADERBOARDS, PRESETS }
 
 @Composable
-fun EmulatorScreen(
+internal fun EmulatorScreen(
     glView: DsGlView,
     initialSettings: DsSettings,
     initialPerGame: DsSettings,
+    initialProfile: LayoutProfiles.Selection?,
     gameTitle: String,
     stateInfo: SaveStateInfo,
     onSaveState: (Int) -> Boolean,
@@ -148,10 +158,12 @@ fun EmulatorScreen(
     onClearPerGame: () -> Unit,
     onEnableMicrophone: () -> Unit,
     onMenuVisibilityChange: (Boolean) -> Unit = {},
+    onPauseShadeChange: (Boolean) -> Unit = {},
     gameIcon: androidx.compose.ui.graphics.ImageBitmap? = null,
     gameCoverUrl: String? = null,
     gamePlatformLabel: String = androidx.compose.ui.res.stringResource(R.string.platform_nds),
     onLoadingChange: (Boolean) -> Unit = {},
+    profileControlsHost: () -> android.widget.FrameLayout? = { null },
     hasExternal: () -> Boolean = { false },
     onApplyExternal: () -> Unit = {},
     extTapCount: Int = 0,
@@ -177,8 +189,8 @@ fun EmulatorScreen(
     var perGame by remember { mutableStateOf(initialPerGame) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val emulationBlocked = overlay != Overlay.NONE
-    val pausedWithExternal = remember(emulationBlocked) { emulationBlocked && hasExternal() }
     androidx.compose.runtime.LaunchedEffect(emulationBlocked) { onMenuVisibilityChange(emulationBlocked) }
+    androidx.compose.runtime.LaunchedEffect(overlay) { onPauseShadeChange(overlay == Overlay.MENU || overlay == Overlay.PRESETS) }
     var editingControls by remember { mutableStateOf(false) }
     val offsets = remember {
         androidx.compose.runtime.mutableStateMapOf<String, Pair<Float, Float>>().apply {
@@ -209,6 +221,77 @@ fun EmulatorScreen(
     val seam = if (hasExternal()) null else FoldSeam.inWindow(fold, windowOrigin, canvasPx)
     LaunchedEffect(glView, seam) { glView.setFoldSeam(seam) }
     val controlBounds = remember { mutableStateMapOf<String, Rect>() }
+    val profiles = remember(ctx) { LayoutProfiles(ctx) }
+    var activeProfile by remember(gameTitle) { mutableStateOf(initialProfile) }
+    val ownerView = androidx.compose.ui.platform.LocalView.current
+    val currentDisplay = remember(settings, perGame, overlay) { SettingsRepo.current }
+    val screenSettings = remember(currentDisplay, activeProfile) {
+        if (activeProfile?.effective != null) currentDisplay.forCustomLayout() else currentDisplay
+    }
+    val explicitOrder = screenSettings.dualScreenPreset in DualScreenPresets.INTERNAL_TOP..DualScreenPresets.INTERNAL_BOTTOM
+    val useProfileLcd = if (hasExternal()) !explicitOrder else !screenSettings.hasSinglePreset
+    val dualOutput = glView.context is GameActivity && hasExternal()
+    val displays = if (dualOutput) rememberEditorDisplays() else null
+    val pair = if (dualOutput) {
+        remember(displays, canvasPx, activeProfile, screenSettings) {
+            val variant = displays?.variant(canvasPx)
+            if (variant == null || canvasPx.width <= 0 || canvasPx.height <= 0) null
+            else {
+                val layout = activeProfile?.effective?.playLayout(ownerView, canvasPx, displays)
+                val fallback = if (useProfileLcd && activeProfile != null) UILayout(
+                    ScreenLayout(),
+                    ScreenLayout(),
+                ) else null
+                (layout ?: fallback)?.let { EditedDisplayPair.from(ctx, variant, it, screenSettings) }
+            }
+        }
+    } else null
+    androidx.compose.runtime.SideEffect { glView.setEditedDisplays(pair.takeIf { useProfileLcd }) }
+    androidx.compose.runtime.DisposableEffect(glView) { onDispose { glView.setEditedDisplays(null) } }
+    val primaryProfile = pair?.main?.layout ?: remember(activeProfile, canvasPx) {
+        activeProfile?.effective?.playLayout(ownerView, canvasPx, null)?.mainScreenLayout
+    }
+    androidx.compose.runtime.SideEffect { glView.setLayoutTemplate(activeProfile?.template, activeProfile?.effective != null) }
+    val profilePieces = primaryProfile?.components
+    val singleFit = screenSettings.layoutSlotFit(false)
+    val bottomFit = screenSettings.layoutSlotFit(false, bottom = true)
+    val swapLcd = screenSettings.swapScreens
+    val editedLcd = remember(profilePieces, canvasPx, singleFit, bottomFit, swapLcd) {
+        profilePieces?.let { EditedLcdPair.from(canvasPx.width, canvasPx.height, it) }?.let {
+            it.copy(top = (if (swapLcd) bottomFit else singleFit).fit(it.top), bottom = (if (swapLcd) singleFit else bottomFit).fit(it.bottom))
+        }
+    }
+    androidx.compose.runtime.SideEffect { glView.setEditedLcdPair(editedLcd) }
+    val layers = remember(profilePieces, primaryProfile?.backgroundId, canvasPx, screenSettings.swapScreens, singleFit, bottomFit) {
+        profilePieces?.let { ProfileLayers.from(canvasPx.width, canvasPx.height, it, screenSettings.swapScreens, hasBackground = primaryProfile?.backgroundId != null)?.let { layers -> layers.copy(backToFront = layers.backToFront.map { layer ->
+            layer.copy(rect = (if (layer.bottom) bottomFit else singleFit).fit(layer.rect))
+        }) } }
+    }
+    androidx.compose.runtime.SideEffect { glView.setProfileLayers(layers) }
+    val primaryBackground = rememberPanelBackground(primaryProfile, canvasPx,
+        if (pair != null) !pair.main.simple else layers != null)
+    val secondaryBackground = rememberPanelBackground(pair?.secondary?.layout, pair?.secondary?.size ?: IntSize.Zero, pair != null)
+    androidx.compose.runtime.SideEffect {
+        glView.layerBackground = primaryBackground.takeIf { useProfileLcd }
+        ExternalLayout.background = secondaryBackground.takeIf { useProfileLcd }
+    }
+    androidx.compose.runtime.DisposableEffect(glView) {
+        onDispose { glView.layerBackground = null; ExternalLayout.background = null }
+    }
+    LaunchedEffect(glView, gameTitle, overlay, canvasPx, dualOutput) {
+        if (overlay != Overlay.NONE || canvasPx.width <= 0 || canvasPx.height <= 0) return@LaunchedEffect
+        val selection = try {
+            profiles.selection(gameTitle, dualOutput)
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (_: Exception) {
+            android.widget.Toast.makeText(ctx, R.string.layout_profile_storage_error, android.widget.Toast.LENGTH_SHORT).show()
+            null
+        }
+        activeProfile = selection
+        (glView.context as? EmulatorActivity)?.setProfileOrientation(
+            selection?.effective?.orientation ?: LayoutConfiguration.LayoutOrientation.FOLLOW_SYSTEM
+        )
+    }
     var toolbarOffset by remember { mutableStateOf(androidx.compose.ui.unit.IntOffset.Zero) }
     val hiddenSet = remember {
         mutableStateMapOf<String, Boolean>().apply { ControlLayout.ids.forEach { put(it, ControlLayout.isHidden(it)) } }
@@ -217,27 +300,66 @@ fun EmulatorScreen(
     androidx.compose.runtime.LaunchedEffect(editingControls, selectedId) { onExtEditState(editingControls, selectedId == "extScreen") }
     var lidClosed by remember { mutableStateOf(false) }
 
+    var padRevision by remember { mutableIntStateOf(0) }
     var gamepadConnected by remember { mutableStateOf(KeyMap.hasGamepad()) }
     androidx.compose.runtime.DisposableEffect(Unit) {
         val im = ctx.getSystemService(android.content.Context.INPUT_SERVICE) as android.hardware.input.InputManager
         val l = object : android.hardware.input.InputManager.InputDeviceListener {
-            override fun onInputDeviceAdded(id: Int) { gamepadConnected = KeyMap.hasGamepad() }
-            override fun onInputDeviceRemoved(id: Int) { gamepadConnected = KeyMap.hasGamepad() }
-            override fun onInputDeviceChanged(id: Int) { gamepadConnected = KeyMap.hasGamepad() }
+            override fun onInputDeviceAdded(id: Int) { gamepadConnected = KeyMap.hasGamepad(); padRevision++ }
+            override fun onInputDeviceRemoved(id: Int) { gamepadConnected = KeyMap.hasGamepad(); padRevision++ }
+            override fun onInputDeviceChanged(id: Int) { gamepadConnected = KeyMap.hasGamepad(); padRevision++ }
         }
         im.registerInputDeviceListener(l, null)
         onDispose { im.unregisterInputDeviceListener(l) }
     }
-    var manualControls by remember { mutableStateOf<Boolean?>(null) }
-    val hideControls = manualControls ?: (settings.hideControlsWithGamepad && gamepadConnected)
-    fun toggleControls() { manualControls = !(manualControls ?: (settings.hideControlsWithGamepad && gamepadConnected)) }
+    val policy = currentDisplay
+    var manualControls by remember(gamepadConnected, policy.hideControlsWithGamepad, policy.disableMapped) { mutableStateOf<Boolean?>(null) }
+    val hideControls = manualControls ?: (policy.hideControlsWithGamepad && gamepadConnected)
+    val hideAll = manualControls == null && hideControls
+    val hideMapped = manualControls == null && gamepadConnected && !hideAll && policy.disableMapped
+    val mapped = remember(hideMapped, padRevision, overlay) { if (hideMapped) KeyMap.mapped() else KeyMap.Mapped() }
+    fun toggleControls() { manualControls = !hideControls }
 
     fun applyDisplayPersist(mut: (DsSettings) -> DsSettings) {
         val next = mut(SettingsRepo.current)
         if (SettingsRepo.hasPerGame(ctx, gameTitle)) { perGame = next; onApplyPerGame(next) }
         else { settings = next; onApplySettings(next) }
     }
+    suspend fun reloadLayout() {
+        val nextProfile = profiles.selection(gameTitle, dualOutput)
+        val hasGameLayout = nextProfile.selected != null || nextProfile.ownTemplate != null
+        val hasGameSettings = SettingsRepo.hasPerGame(ctx, gameTitle)
+        val global = overlay == Overlay.SETTINGS
+        if (!global || !hasGameLayout && !hasGameSettings) {
+            val current = SettingsRepo.current
+            val next = if (hasExternal()) current.copy(dualScreenPreset = DualScreenPresets.OFF)
+                else current.copy(singlePanelPreset = -1)
+            if (next != current) {
+                if (overlay == Overlay.SETTINGS_GAME || hasGameLayout || hasGameSettings) {
+                    perGame = next
+                    onApplyPerGame(next)
+                } else {
+                    settings = next
+                    onApplySettings(next)
+                }
+            }
+        }
+        activeProfile = nextProfile
+        (glView.context as? EmulatorActivity)?.setProfileOrientation(nextProfile.effective?.orientation
+            ?: LayoutConfiguration.LayoutOrientation.FOLLOW_SYSTEM)
+    }
+
     fun nextLayout(l: Int) = (l + 1) % 5
+
+    fun layoutShortcut(fn: Int) {
+        applyDisplayPersist { current ->
+            val next = if (fn == 5) current.copy(screenLayout = current.screenLayout2, screenLayout2 = current.screenLayout)
+                else current.copy(screenLayout = when (current.screenLayout) { 0 -> 1; 1 -> 2; 2 -> 4; else -> 0 })
+            if (!hasExternal() && activeProfile?.effective != null && next.screenLayout in listOf(0, 1, 2, 4))
+                next.copy(singlePanelPreset = next.screenLayout)
+            else next
+        }
+    }
 
     fun dispatchExtra(fn: Int, pressed: Boolean) {
         if (fn == 0) return
@@ -280,8 +402,10 @@ fun EmulatorScreen(
         val pos = it.positionInWindow()
         windowOrigin = IntOffset(pos.x.roundToInt(), pos.y.roundToInt())
     }) {
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { glView }, modifier = Modifier.fillMaxSize().stylusInput(glView)
+        var surfaceMounted by remember(glView) { mutableStateOf(false) }
+        val layoutReady = canvasPx.width > 0 && canvasPx.height > 0 && (!dualOutput || displays != null)
+        if (surfaceMounted || layoutReady) androidx.compose.ui.viewinterop.AndroidView(
+            factory = { surfaceMounted = true; glView }, modifier = Modifier.fillMaxSize().stylusInput(glView)
         )
         if (glView.context is PhantomPeerActivity) {
             androidx.compose.ui.viewinterop.AndroidView(factory = { ctx ->
@@ -313,11 +437,56 @@ fun EmulatorScreen(
                     glView.applyDisplaySettings(); rectTick++
                 }
             }
-            ControlsOverlay(glView, settings, offsets, scales, hiddenSet, selectedId,
-                { selectedId = it }, editingControls, hideControls, ::dispatchExtra,
-                if (glView.lowLatency) controlBounds else null, seam) {
+            val profile = activeProfile?.effective
+            val panel = primaryProfile
+            val pieces = panel?.components
+            var profileReset by remember { mutableStateOf(false) }
+            var profileMic by remember { mutableStateOf(false) }
+            androidx.compose.runtime.DisposableEffect(glView) { onDispose { if (profileMic) SeedlessCore.whitenoise(false) } }
+            val onProfileCommand: (LayoutComponent) -> Unit = { type ->
+                    when (type) {
+                        LayoutComponent.BUTTON_PAUSE -> overlay = Overlay.MENU
+                        LayoutComponent.BUTTON_RESET -> profileReset = true
+                        LayoutComponent.BUTTON_HINGE -> { lidClosed = !lidClosed; SeedlessCore.hinge(lidClosed) }
+                        LayoutComponent.BUTTON_MICROPHONE_TOGGLE -> { profileMic = !profileMic; SeedlessCore.whitenoise(profileMic) }
+                        LayoutComponent.BUTTON_FAST_FORWARD_TOGGLE -> dispatchExtra(1, false)
+                        LayoutComponent.BUTTON_QUICK_SAVE -> dispatchExtra(2, false)
+                        LayoutComponent.BUTTON_QUICK_LOAD -> dispatchExtra(3, false)
+                        LayoutComponent.BUTTON_SWAP_SCREENS -> dispatchExtra(4, false)
+                        LayoutComponent.BUTTON_TOGGLE_SOFT_INPUT -> toggleControls()
+                        LayoutComponent.BUTTON_SWAP_LAYOUTS -> layoutShortcut(5)
+                        LayoutComponent.BUTTON_CYCLE_LAYOUT -> layoutShortcut(8)
+                        LayoutComponent.BUTTON_TURBO -> dispatchExtra(9, false)
+                        else -> Unit
+                    }
+            }
+            val profileOpacity = if (profile?.useCustomOpacity == true) profile.opacity / 100f else settings.controllerAlpha
+            if (!editingControls && pieces != null && seam == null &&
+                (pair != null || !hasExternal() && !DualScreenPresets.singleScreen(settings))) {
+                val lcd = remember(editedLcd, canvasPx, pair) {
+                    pair?.main?.takeIf { it.simple }?.let { EditedLcdPair(canvasPx.width, canvasPx.height, it.rect, it.rect) }
+                        ?: editedLcd
+                }
+                if (useProfileLcd && (pair?.main?.simple ?: (layers == null)) && lcd != null && panel.backgroundId != null)
+                    ProfileBackground(panel, lcd)
+                ProfileControls(pieces, glView, settings, profileOpacity, hideControls, hideAll, mapped, onProfileCommand)
+                val host = profileControlsHost()
+                if (host != null && pair != null) SecondaryProfileControls(host) {
+                    ProfileControls(pair.secondary.layout.components.orEmpty(), glView, settings, profileOpacity,
+                        hideControls, hideAll, mapped, onProfileCommand)
+                }
+            } else ControlsOverlay(glView, settings, offsets, scales, hiddenSet, selectedId,
+                { selectedId = it }, editingControls, hideControls, hideAll, mapped, ::dispatchExtra,
+                controlBounds, seam) {
                 if (!editingControls) overlay = Overlay.MENU
             }
+            if (profileReset) SeedlessConfirmDialog(
+                title = uiContext.getString(R.string.menu_reset_the_game),
+                message = uiContext.getString(R.string.menu_unsaved_progress_will_be_lost),
+                confirmLabel = uiContext.getString(R.string.common_reset),
+                onConfirm = { profileReset = false; onReset() },
+                onDismiss = { profileReset = false },
+            )
             if (settings.showFps && !editingControls) {
                 val modifier = Modifier.align(Alignment.TopStart).padding(start = 90.dp, top = 16.dp)
                 if (glView.lowLatency) SurfacePerfOverlay(glView, canvasPx.width, controlBounds.values.toList(), modifier)
@@ -401,7 +570,6 @@ fun EmulatorScreen(
                 onCheats = { overlay = Overlay.CHEATS },
                 onSettings = { overlay = Overlay.SETTINGS },
                 onGameSettings = { overlay = Overlay.SETTINGS_GAME },
-                onEditControls = { editingControls = true; overlay = Overlay.NONE },
                 onToggleControls = { toggleControls(); overlay = Overlay.NONE },
                 controlsHidden = hideControls,
                 onHelp = { overlay = Overlay.HELP },
@@ -411,17 +579,8 @@ fun EmulatorScreen(
                 leaderboardsEnabled = com.seedlessds.app.ra.RetroAchievements.gameTitle.value != null &&
                     com.seedlessds.app.ra.RetroAchievements.hasLeaderboards.value,
                 perGameActive = SettingsRepo.hasPerGame(ctx, gameTitle),
-                onSwapScreens = { applyDisplayPersist { it.copy(swapScreens = !it.swapScreens) }; overlay = Overlay.NONE },
-                onCycleLayout = { applyDisplayPersist { it.copy(screenLayout = nextLayout(it.screenLayout)) }; overlay = Overlay.NONE },
                 onPresets = { overlay = Overlay.PRESETS },
-                screenGapDp = SettingsRepo.screenGapDp.takeIf { !pausedWithExternal && glView.supportsScreenGap(SettingsRepo.current) },
-                onCycleGap = {
-                    SettingsRepo.cycleScreenGap(ctx)
-                    glView.applyDisplaySettings()
-                    overlay = Overlay.NONE
-                },
                 selectedState = menuSelected,
-                layoutMatters = !(DualScreenPresets.configuredSingle(SettingsRepo.current) && SettingsRepo.current.extDisplayType != 0),
                 onToggleLid = { lidClosed = !lidClosed; SeedlessCore.hinge(lidClosed); overlay = Overlay.NONE },
                 lidClosed = lidClosed,
                 onExit = onExit,
@@ -429,9 +588,13 @@ fun EmulatorScreen(
             Overlay.ACHIEVEMENTS -> Surface(Modifier.fillMaxSize()) {
                 AchievementsScreen { overlay = Overlay.MENU }
             }
-            Overlay.PRESETS -> Surface(Modifier.fillMaxSize()) {
+            Overlay.PRESETS -> Box(Modifier.fillMaxSize().background(Color(0xBB08070A))) {
                 PresetsScreen(
-                    settings = SettingsRepo.current,
+                    settings = if (SettingsRepo.hasPerGame(ctx, gameTitle)) perGame else settings,
+                    layoutGameKey = gameTitle.takeIf { SettingsRepo.hasPerGame(ctx, it) || activeProfile?.selected != null || activeProfile?.ownTemplate != null },
+                    inGame = true,
+                    onLayoutChanged = ::reloadLayout,
+                    onGapChanged = { glView.applyDisplaySettings() },
                     onChange = { next -> applyDisplayPersist { next } },
                     onBack = { overlay = Overlay.MENU },
                 )
@@ -449,11 +612,13 @@ fun EmulatorScreen(
                     onOpenSystemTools = { overlay = Overlay.SYSTEM_TOOLS },
                     onBack = { overlay = Overlay.MENU },
                     gameRunning = true,
+                    onLayoutChanged = ::reloadLayout,
                 )
             }
             Overlay.SETTINGS_GAME -> Surface(Modifier.fillMaxSize()) {
                 SettingsScreen(
                     initial = perGame,
+                    layoutGameKey = gameTitle,
                     onSave = { perGame = it; onApplyPerGame(it) },
                     onOpenKeyMapper = { overlay = Overlay.KEYMAP },
                     onOpenMappingInfo = { overlay = Overlay.MAPPING_INFO },
@@ -461,6 +626,7 @@ fun EmulatorScreen(
                     onOpenSystemTools = { overlay = Overlay.SYSTEM_TOOLS },
                     onBack = { overlay = Overlay.MENU },
                     gameRunning = true,
+                    onLayoutChanged = ::reloadLayout,
                     subtitle = uiContext.getString(R.string.common_only_for, gameTitle, if (SettingsRepo.hasPerGame(ctx, gameTitle)) uiContext.getString(R.string.common_active_2) else uiContext.getString(R.string.menu_global)),
                     onReset = { onClearPerGame() },
                 )
@@ -548,7 +714,12 @@ private fun Modifier.stylusInput(glView: DsGlView): Modifier =
                         val id = change.id.value
                         when {
                             !change.pressed || change.isConsumed -> glView.stylusInput.up(id)
-                            !change.previousPressed -> glView.stylusInput.down(id, change.position.x, change.position.y, rect)
+                            !change.previousPressed -> {
+                                val layers = glView.activeLayers
+                                val target = layers?.touchTarget(change.position.x, change.position.y) ?: glView.activePanelTouch
+                                if (target != null) glView.stylusInput.downInLayer(id, change.position.x, change.position.y, target)
+                                else if (layers == null) glView.stylusInput.down(id, change.position.x, change.position.y, rect)
+                            }
                             else -> glView.stylusInput.move(id, change.position.x, change.position.y, rect)
                         }
                         change.consume()
@@ -697,7 +868,6 @@ private fun GameMenu(
     onCheats: () -> Unit,
     onSettings: () -> Unit,
     onGameSettings: () -> Unit,
-    onEditControls: () -> Unit,
     onToggleControls: () -> Unit,
     controlsHidden: Boolean,
     onHelp: () -> Unit,
@@ -706,13 +876,8 @@ private fun GameMenu(
     achievementsEnabled: Boolean,
     leaderboardsEnabled: Boolean,
     perGameActive: Boolean,
-    onSwapScreens: () -> Unit,
-    onCycleLayout: () -> Unit,
     onPresets: () -> Unit,
-    screenGapDp: Int?,
-    onCycleGap: () -> Unit,
     selectedState: androidx.compose.runtime.MutableIntState,
-    layoutMatters: Boolean,
     onToggleLid: () -> Unit,
     lidClosed: Boolean,
     onExit: () -> Unit,
@@ -735,23 +900,10 @@ private fun GameMenu(
         add(MenuOption(Icons.Rounded.Bolt, uiContext.getString(R.string.common_cheats), onCheats))
         if (achievementsEnabled) add(MenuOption(Icons.Rounded.EmojiEvents, uiContext.getString(R.string.common_achievements), onAchievements))
         if (leaderboardsEnabled) add(MenuOption(Icons.Rounded.Leaderboard, uiContext.getString(R.string.common_leaderboards), onLeaderboards))
-        add(MenuOption(Icons.Rounded.Edit, uiContext.getString(R.string.menu_edit_controls), onEditControls))
         add(MenuOption(
             if (controlsHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
             if (controlsHidden) uiContext.getString(R.string.menu_show_controls) else uiContext.getString(R.string.menu_hide_controls), onToggleControls))
-        add(MenuOption(Icons.Rounded.SwapVert, uiContext.getString(R.string.common_swap_screens), onSwapScreens))
-        add(MenuOption(Icons.Rounded.Dashboard, uiContext.getString(R.string.common_dual_screen_presets), onPresets))
-        if (screenGapDp != null) {
-            val label = when (screenGapDp) {
-                8 -> R.string.screen_gap_small
-                16 -> R.string.settings_medium
-                24 -> R.string.screen_gap_large
-                else -> R.string.settings_off
-            }
-            add(MenuOption(Icons.Rounded.SwapVert, uiContext.getString(R.string.screen_gap), onCycleGap,
-                trailing = uiContext.getString(label)))
-        }
-        if (layoutMatters) add(MenuOption(Icons.Rounded.Dashboard, uiContext.getString(R.string.menu_change_layout), onCycleLayout))
+        add(MenuOption(Icons.Rounded.Dashboard, uiContext.getString(R.string.screen_presets_name), onPresets))
         add(MenuOption(Icons.Rounded.Bedtime, if (lidClosed) uiContext.getString(R.string.menu_open_lid) else uiContext.getString(R.string.menu_close_lid), onToggleLid))
         add(MenuOption(Icons.AutoMirrored.Rounded.HelpOutline, uiContext.getString(R.string.common_help), onHelp))
         add(MenuOption(Icons.Rounded.RestartAlt, uiContext.getString(R.string.common_reset), { confirmReset = true }, destructive = true))
@@ -784,7 +936,7 @@ private fun GameMenu(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xF008070A))
+            .background(Color(0xDE08070A))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -956,7 +1108,7 @@ private fun ControlsOverlay(
     scales: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Float>,
     hiddenSet: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean>,
     selectedId: String?, onSelect: (String) -> Unit,
-    editMode: Boolean, hideControls: Boolean, dispatchExtra: (Int, Boolean) -> Unit,
+    editMode: Boolean, hideControls: Boolean, hideAll: Boolean, mapped: KeyMap.Mapped, dispatchExtra: (Int, Boolean) -> Unit,
     bounds: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Rect>?,
     seam: FoldSeam?,
     onMenu: () -> Unit
@@ -1009,6 +1161,12 @@ private fun ControlsOverlay(
         return m
     }
 
+    fun Modifier.partBounds(id: String): Modifier {
+        if (bounds == null) return this
+        visibleControls?.add(id)
+        return onGloballyPositioned { bounds[id] = it.boundsInWindow() }
+    }
+
     val showMain = !hideControls || editMode
 
     val density = LocalDensity.current
@@ -1021,13 +1179,13 @@ private fun ControlsOverlay(
 
     Box(Modifier.fillMaxSize()) {
         if (showMain) {
-            if (isVisible("lbtn")) PadButton(uiContext.getString(R.string.button_l), Modifier.align(safe(Alignment.TopStart, "lbtn")).ctrl("lbtn").padding(12.dp).size(64.dp, 44.dp),
+            if (C.L !in mapped.buttons && isVisible("lbtn")) PadButton(uiContext.getString(R.string.button_l), Modifier.align(safe(Alignment.TopStart, "lbtn")).ctrl("lbtn").padding(12.dp).size(64.dp, 44.dp),
                 RoundedCornerShape(10.dp), alpha, haptic, editMode, style) { glView.setButton(C.L, it) }
-            if (isVisible("rbtn")) PadButton(uiContext.getString(R.string.button_r), Modifier.align(safe(Alignment.TopEnd, "rbtn")).ctrl("rbtn").padding(12.dp).size(64.dp, 44.dp),
+            if (C.R !in mapped.buttons && isVisible("rbtn")) PadButton(uiContext.getString(R.string.button_r), Modifier.align(safe(Alignment.TopEnd, "rbtn")).ctrl("rbtn").padding(12.dp).size(64.dp, 44.dp),
                 RoundedCornerShape(10.dp), alpha, haptic, editMode, style) { glView.setButton(C.R, it) }
 
-            if (isVisible("dpad")) Dpad(Modifier.align(safe(Alignment.BottomStart, "dpad")).ctrl("dpad").padding(16.dp), glView, alpha, haptic, editMode, style)
-            if (isVisible("face")) FaceButtons(Modifier.align(safe(Alignment.BottomEnd, "face")).ctrl("face").padding(16.dp), glView, alpha, haptic, editMode, style, settings.slideFaceButtons)
+            if (isVisible("dpad")) Dpad(Modifier.align(safe(Alignment.BottomStart, "dpad")).ctrl("dpad").padding(16.dp), glView, alpha, haptic, editMode, style, mapped.buttons)
+            if (isVisible("face")) FaceButtons(Modifier.align(safe(Alignment.BottomEnd, "face")).ctrl("face").padding(16.dp), glView, alpha, haptic, editMode, style, settings.slideFaceButtons, mapped.buttons)
 
             val configuration = LocalConfiguration.current
             val startSelectLift = if (seam == null && configuration.orientation == Configuration.ORIENTATION_PORTRAIT &&
@@ -1036,16 +1194,16 @@ private fun ControlsOverlay(
             if (settings.showStartSelect && isVisible("startselect")) Row(Modifier.align(safe(Alignment.BottomCenter, "startselect"))
                 .offset(y = -startSelectLift).ctrl("startselect").padding(bottom = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                PadButton(uiContext.getString(R.string.common_select), Modifier.size(96.dp, 34.dp), RoundedCornerShape(16.dp), alpha, haptic, editMode, style) { glView.setButton(C.SELECT, it) }
-                PadButton(uiContext.getString(R.string.common_start), Modifier.size(96.dp, 34.dp), RoundedCornerShape(16.dp), alpha, haptic, editMode, style) { glView.setButton(C.START, it) }
+                if (C.SELECT !in mapped.buttons) PadButton(uiContext.getString(R.string.common_select), Modifier.size(96.dp, 34.dp).partBounds("select"), RoundedCornerShape(16.dp), alpha, haptic, editMode, style) { glView.setButton(C.SELECT, it) }
+                if (C.START !in mapped.buttons) PadButton(uiContext.getString(R.string.common_start), Modifier.size(96.dp, 34.dp).partBounds("start"), RoundedCornerShape(16.dp), alpha, haptic, editMode, style) { glView.setButton(C.START, it) }
             }
         }
 
         val extras = listOf(settings.extraFunc1, settings.extraFunc2, settings.extraFunc3)
-        if (isVisible("extra")) Column(Modifier.align(safe(Alignment.CenterEnd, "extra")).ctrl("extra").padding(end = 4.dp),
+        if (!hideAll && isVisible("extra")) Column(Modifier.align(safe(Alignment.CenterEnd, "extra")).ctrl("extra").padding(end = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             extras.forEachIndexed { i, fn ->
-                if (fn != 0) PadButton(uiContext.getString(EXTRA_LABELS[fn] ?: R.string.unknown_symbol), Modifier.size(50.dp),
+                if (fn != 0 && fn !in mapped.actions) PadButton(uiContext.getString(EXTRA_LABELS[fn] ?: R.string.unknown_symbol), Modifier.size(50.dp),
                     RoundedCornerShape(8.dp), alpha, haptic, editMode, style) { pressed -> dispatchExtra(fn, pressed) }
             }
         }
@@ -1054,7 +1212,7 @@ private fun ControlsOverlay(
             1 -> Alignment.BottomCenter; 2 -> Alignment.CenterStart; 3 -> Alignment.CenterEnd
             4 -> null; else -> Alignment.TopCenter
         }
-        if (menuAlign != null && isVisible("menu")) Box(
+        if (!hideAll && menuAlign != null && isVisible("menu")) Box(
             Modifier.align(safe(menuAlign, "menu")).ctrl("menu").padding(8.dp).size(48.dp)
                 .background(Color(0x55000000), CircleShape)
                 .then(if (editMode) Modifier else Modifier.pointerInput(Unit) { detectTapReleased(onMenu) }),
@@ -1064,35 +1222,45 @@ private fun ControlsOverlay(
 }
 
 @Composable
-private fun Dpad(modifier: Modifier, glView: DsGlView, alpha: Float, haptic: () -> Unit, editMode: Boolean, style: Int) {
+internal fun Dpad(modifier: Modifier, glView: DsGlView, alpha: Float, haptic: () -> Unit, editMode: Boolean, style: Int, hidden: Set<Int> = emptySet()) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val C = EmulatorActivity
     val s = 52.dp
     val noDiagonals = SettingsRepo.current.noDiagonals
-    var mask by remember { mutableIntStateOf(0) }
+    val hiddenMask = hidden.filter { it in 0..3 }.fold(0) { acc, code -> acc or (1 shl code) }
+    if (hiddenMask == 15) return
+    var mask by remember(hiddenMask) { mutableIntStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(glView, hiddenMask) {
+        onDispose {
+            for (direction in 0..3) if (mask and (1 shl direction) != 0) glView.setButton(direction, false)
+        }
+    }
     val (bg, pressedBg, fg) = padColors(style)
     Box(
         modifier.size(s * 3).androidx_alpha(alpha)
-            .then(if (editMode) Modifier else Modifier.pointerInput(noDiagonals) {
+            .then(if (editMode) Modifier else Modifier.pointerInput(noDiagonals, hiddenMask) {
                 awaitPointerEventScope {
                     while (true) {
                         val ev = awaitPointerEvent()
                         var m = 0
                         for (ch in ev.changes) if (ch.pressed) m = m or dpadMask(ch.position, size, noDiagonals)
+                        m = m and hiddenMask.inv()
                         if (m != mask) {
                             if (mask == 0 && m != 0) haptic()
                             mask = m
-                            glView.setButton(C.UP, m and 1 != 0); glView.setButton(C.DOWN, m and 2 != 0)
-                            glView.setButton(C.LEFT, m and 4 != 0); glView.setButton(C.RIGHT, m and 8 != 0)
+                            if (C.UP !in hidden) glView.setButton(C.UP, m and 1 != 0)
+                            if (C.DOWN !in hidden) glView.setButton(C.DOWN, m and 2 != 0)
+                            if (C.LEFT !in hidden) glView.setButton(C.LEFT, m and 4 != 0)
+                            if (C.RIGHT !in hidden) glView.setButton(C.RIGHT, m and 8 != 0)
                         }
                     }
                 }
             })
     ) {
-        DpadCap(uiContext.getString(R.string.direction_up_symbol), mask and 1 != 0, Modifier.align(Alignment.TopCenter).size(s), bg, pressedBg, fg)
-        DpadCap(uiContext.getString(R.string.direction_down_symbol), mask and 2 != 0, Modifier.align(Alignment.BottomCenter).size(s), bg, pressedBg, fg)
-        DpadCap(uiContext.getString(R.string.direction_left_symbol), mask and 4 != 0, Modifier.align(Alignment.CenterStart).size(s), bg, pressedBg, fg)
-        DpadCap(uiContext.getString(R.string.direction_right_symbol), mask and 8 != 0, Modifier.align(Alignment.CenterEnd).size(s), bg, pressedBg, fg)
+        if (C.UP !in hidden) DpadCap(uiContext.getString(R.string.direction_up_symbol), mask and 1 != 0, Modifier.align(Alignment.TopCenter).size(s), bg, pressedBg, fg)
+        if (C.DOWN !in hidden) DpadCap(uiContext.getString(R.string.direction_down_symbol), mask and 2 != 0, Modifier.align(Alignment.BottomCenter).size(s), bg, pressedBg, fg)
+        if (C.LEFT !in hidden) DpadCap(uiContext.getString(R.string.direction_left_symbol), mask and 4 != 0, Modifier.align(Alignment.CenterStart).size(s), bg, pressedBg, fg)
+        if (C.RIGHT !in hidden) DpadCap(uiContext.getString(R.string.direction_right_symbol), mask and 8 != 0, Modifier.align(Alignment.CenterEnd).size(s), bg, pressedBg, fg)
     }
 }
 
@@ -1119,22 +1287,22 @@ private fun dpadMask(p: Offset, size: IntSize, noDiagonals: Boolean): Int {
 }
 
 @Composable
-private fun FaceButtons(modifier: Modifier, glView: DsGlView, alpha: Float, haptic: () -> Unit, editMode: Boolean, style: Int, slide: Boolean) {
+internal fun FaceButtons(modifier: Modifier, glView: DsGlView, alpha: Float, haptic: () -> Unit, editMode: Boolean, style: Int, slide: Boolean, hidden: Set<Int> = emptySet()) {
     if (slide && !editMode) {
-        SlidingFaceButtons(modifier, glView, alpha, haptic, style)
+        SlidingFaceButtons(modifier, glView, alpha, haptic, style, hidden)
         return
     }
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val C = EmulatorActivity
     val s = 56.dp
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        PadButton(uiContext.getString(R.string.button_x), Modifier.size(s), CircleShape, alpha, haptic, editMode, style) { glView.setButton(C.X, it) }
+        if (C.X in hidden) Spacer(Modifier.size(s)) else PadButton(uiContext.getString(R.string.button_x), Modifier.size(s), CircleShape, alpha, haptic, editMode, style) { glView.setButton(C.X, it) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PadButton(uiContext.getString(R.string.button_y), Modifier.size(s), CircleShape, alpha, haptic, editMode, style) { glView.setButton(C.Y, it) }
+            if (C.Y in hidden) Spacer(Modifier.size(s)) else PadButton(uiContext.getString(R.string.button_y), Modifier.size(s), CircleShape, alpha, haptic, editMode, style) { glView.setButton(C.Y, it) }
             Spacer(Modifier.width(s))
-            PadButton(uiContext.getString(R.string.button_a), Modifier.size(s), CircleShape, alpha, haptic, editMode, style) { glView.setButton(C.A, it) }
+            if (C.A in hidden) Spacer(Modifier.size(s)) else PadButton(uiContext.getString(R.string.button_a), Modifier.size(s), CircleShape, alpha, haptic, editMode, style) { glView.setButton(C.A, it) }
         }
-        PadButton(uiContext.getString(R.string.button_b), Modifier.size(s), CircleShape, alpha, haptic, editMode, style) { glView.setButton(C.B, it) }
+        if (C.B in hidden) Spacer(Modifier.size(s)) else PadButton(uiContext.getString(R.string.button_b), Modifier.size(s), CircleShape, alpha, haptic, editMode, style) { glView.setButton(C.B, it) }
     }
 }
 
@@ -1156,15 +1324,18 @@ private class FaceSlideState(private val glView: DsGlView) {
 }
 
 @Composable
-private fun SlidingFaceButtons(modifier: Modifier, glView: DsGlView, alpha: Float, haptic: () -> Unit, style: Int) {
+private fun SlidingFaceButtons(modifier: Modifier, glView: DsGlView, alpha: Float, haptic: () -> Unit, style: Int, hidden: Set<Int>) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val state = remember(glView) { FaceSlideState(glView) }
+    val bits = listOf(EmulatorActivity.X, EmulatorActivity.Y, EmulatorActivity.A, EmulatorActivity.B)
+    val hiddenMask = bits.indices.fold(0) { acc, i -> if (bits[i] in hidden) acc or (1 shl i) else acc }
+    val state = remember(glView, hiddenMask) { FaceSlideState(glView) }
     val s = 56.dp
     @Composable fun Button(label: Int, col: Int, row: Int, bit: Int) {
+        if (hiddenMask and bit != 0) { Spacer(Modifier.size(s)); return }
         val (bg, pressedBg, fg) = padColors(style)
         val currentHaptic by androidx.compose.runtime.rememberUpdatedState(haptic)
         Box(Modifier.size(s).androidx_alpha(alpha).background(if (state.mask and bit != 0) pressedBg else bg, CircleShape)
-            .pointerInput(state, col, row) {
+            .pointerInput(hiddenMask, state, col, row) {
                 val owned = mutableSetOf<androidx.compose.ui.input.pointer.PointerId>()
                 try {
                     awaitPointerEventScope {
@@ -1191,7 +1362,7 @@ private fun SlidingFaceButtons(modifier: Modifier, glView: DsGlView, alpha: Floa
                                         cx == 1 && cy == 2 -> 8
                                         else -> 0
                                     }
-                                    state.update(change.id, target)
+                                    state.update(change.id, target and hiddenMask.inv())
                                 }
                             }
                         }

@@ -1,0 +1,13 @@
+<resources>
+  <color name="layout_editor_wm_colorPrimary">#f44336</color>
+  <color name="layout_editor_wm_colorPrimaryDark">#141317</color>
+  <color name="layout_editor_wm_colorAccent">#6fbf4a</color>
+  <color name="layout_editor_wm_colorSurface">#1e1d24</color>
+  <color name="layout_editor_wm_colorBackground">#141317</color>
+  <color name="layout_editor_wm_textColorPrimary">#f6f5f3</color>
+  <color name="layout_editor_wm_textColorSecondary">#b3b1bd</color>
+  <color name="layout_editor_switch_thumb">#b9b9b9</color>
+  <color name="layout_editor_wm_divider">#2a2833</color>
+  <color name="layout_editor_wm_watermelonSurface3">#343240</color>
+  <bool name="layout_editor_light_navigation">false</bool>
+</resources>

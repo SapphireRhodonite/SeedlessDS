@@ -1,0 +1,22 @@
+<resources>
+  <string name="layout_profile_action_layouts_new">新建布局</string>
+  <string name="layout_profile_delete">删除</string>
+  <string name="layout_profile_edit">编辑</string>
+  <string name="layout_profile_layouts">布局</string>
+  <string name="layout_profile_named_layout_deleted">已删除布局“%1$s”</string>
+  <string name="layout_profile_navigate_back">返回</string>
+  <string name="layout_profile_options">选项</string>
+  <string name="layout_profile_pause_hint_accept">确定</string>
+  <string name="layout_profile_pause_hint_back">返回</string>
+  <string name="layout_profile_pause_hint_navigate">导航</string>
+  <string name="layout_profile_undo">撤销</string>
+  <string name="layout_profile_system">默认</string>
+  <string name="layout_profile_inherit">使用全局布局</string>
+  <string name="layout_profile_selection">选择或编辑屏幕布局</string>
+  <string name="layout_profile_storage_error">无法读取或保存布局。已保留原有设置。</string>
+  <string name="layout_profile_import">导入布局</string>
+  <string name="layout_profile_export">导出布局</string>
+  <string name="layout_profile_transfer_complete">布局传输完成</string>
+  <string name="layout_editor_pixel_count">%1$d</string>
+  <string name="pause_create_layout">@string/layout_profile_action_layouts_new</string>
+</resources>

@@ -1,0 +1,18 @@
+<resources>
+<style name="LayoutEditorButton" parent="Widget.AppCompat.Button.Borderless">
+        <item name="android:textColor">@color/layout_editor_text</item>
+        <item name="android:background">@drawable/layout_editor_bg_watermelon_editor_chip</item>
+        <item name="android:paddingLeft">14dp</item>
+        <item name="android:paddingRight">14dp</item>
+        <item name="android:layout_marginLeft">3dp</item>
+        <item name="android:layout_marginRight">3dp</item>
+        <item name="android:layout_marginTop">6dp</item>
+        <item name="android:layout_marginBottom">2dp</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:height">40dp</item>
+        <item name="android:fontFamily">@font/manrope</item>
+    </style>
+
+    <color name="layout_editor_primary">#e8392c</color>
+<color name="layout_editor_text">#f6f5f3</color>
+</resources>

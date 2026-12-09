@@ -28,6 +28,7 @@ fun SettingsHost(gameKey: String?, onEnableMicrophone: () -> Unit, onExit: () ->
         3 -> SystemToolsScreen { sub = 0 }
         else -> SettingsScreen(
             initial = s,
+            layoutGameKey = gameKey,
             onEnableMicrophone = onEnableMicrophone,
             onSave = { new ->
                 s = new

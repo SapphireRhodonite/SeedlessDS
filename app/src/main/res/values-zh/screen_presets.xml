@@ -1,0 +1,15 @@
+<resources>
+    <string name="screen_presets_settings">屏幕预设</string>
+    <string name="screen_presets_name">屏幕预设和布局</string>
+    <string name="screen_presets_description">选择双屏在可用区域中的排列方式。</string>
+    <string name="output_mode_name">第二显示屏</string>
+    <string name="output_mode_description">使用独立屏幕，或由 Android 镜像主屏幕。</string>
+    <string name="output_mode_seedless">SeedlessDS 模式</string>
+    <string name="output_mode_mirror">镜像</string>
+    <string name="saved_layout_disabled">已禁用</string>
+    <string name="shared_layouts_description">创建、编辑和选择布局。</string>
+    <string name="order_internal_top">内屏上屏 · 外屏下屏</string>
+    <string name="order_internal_bottom">内屏下屏 · 外屏上屏</string>
+    <string name="horizontal_alignment">水平对齐</string>
+    <string name="hold_mic">麦克风（按住）</string>
+</resources>

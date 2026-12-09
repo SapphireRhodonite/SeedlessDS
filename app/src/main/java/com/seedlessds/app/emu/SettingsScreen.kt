@@ -110,9 +110,6 @@ private class SettingsOptions(private val uiContext: android.content.Context) {
         uiContext.getString(R.string.settings_sharp_bilinear), uiContext.getString(R.string.settings_sharp_bilinear_nds_color), uiContext.getString(R.string.settings_lcd1x), uiContext.getString(R.string.settings_lcd1x_nds_color), uiContext.getString(R.string.settings_zfast_lcd), uiContext.getString(R.string.settings_zfast_lcd_nds_color))
     val filterValues = listOf("None", "Linear", "Scale2X", "HQ2X", "Quilez", "Scanline", "FXAA", "FXAA HQ", "SMAA",
         "sharp_bilinear", "sharp_bilinear+nds_color", "lcd1x", "lcd1x+nds_color", "zfast_lcd", "zfast_lcd+nds_color")
-    val extraFuncs = listOf(uiContext.getString(R.string.settings_off), uiContext.getString(R.string.common_fast_forward_2), uiContext.getString(R.string.common_quick_save_2), uiContext.getString(R.string.common_quick_load_2),
-        uiContext.getString(R.string.common_swap_screens), uiContext.getString(R.string.common_swap_layouts_1_2), uiContext.getString(R.string.settings_show_hide_buttons),
-        uiContext.getString(R.string.common_microphone_noise), uiContext.getString(R.string.common_cycle_layouts), uiContext.getString(R.string.common_turbo_rapid_fire))
     val menuPos = listOf(uiContext.getString(R.string.common_bottom), uiContext.getString(R.string.common_top), uiContext.getString(R.string.common_left), uiContext.getString(R.string.common_right), uiContext.getString(R.string.settings_hidden))
     val screenLayout = listOf(uiContext.getString(R.string.settings_landscape_1_1), uiContext.getString(R.string.settings_landscape_x_1), uiContext.getString(R.string.settings_vertical), uiContext.getString(R.string.common_integer_scale), uiContext.getString(R.string.settings_fullscreen))
     val rotation = listOf(uiContext.getString(R.string.settings_automatic), uiContext.getString(R.string.settings_landscape), uiContext.getString(R.string.settings_landscape_flipped), uiContext.getString(R.string.settings_portrait), uiContext.getString(R.string.settings_portrait_flipped))
@@ -153,6 +150,8 @@ fun SettingsScreen(
     subtitle: String? = null,
     onReset: (() -> Unit)? = null,
     gameRunning: Boolean = false,
+    onLayoutChanged: suspend () -> Unit = {},
+    layoutGameKey: String? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val categories = settingsCategories(uiContext)
@@ -197,6 +196,24 @@ fun SettingsScreen(
     androidx.activity.compose.BackHandler {
         if (subPage != null) subPage = null
         else if (openCat >= 0) { lastCat = openCat; openCat = -1 } else leave()
+    }
+
+    suspend fun layoutSelected() {
+        val dual = s.extDisplayType != 0 && com.seedlessds.app.emu.ExternalSurface.attached
+        if (gameRunning) {
+            s = if (dual) s.copy(dualScreenPreset = DualScreenPresets.OFF) else s.copy(singlePanelPreset = -1)
+            if (s != initial) onSave(s)
+        }
+        onLayoutChanged()
+    }
+
+    if (subPage == PRESETS_PAGE) {
+        PresetsScreen(s, setS, layoutGameKey, onLayoutChanged = ::layoutSelected) { subPage = null }
+        return
+    }
+    if (subPage == "layoutProfiles") {
+        com.seedlessds.app.layouteditor.ProfileSettings(layoutGameKey, s, onSelectionChanged = ::layoutSelected) { subPage = null }
+        return
     }
 
     if (openCat == 9) {
@@ -306,7 +323,7 @@ fun SettingsScreen(
                     ) {
                     when (openCat) {
                         0 -> VideoSettings(s, setS, gameRunning)
-                        1 -> ScreenSettings(s, setS, subPage) { subPage = it }
+                        1 -> ScreenSettings(s, setS) { subPage = it }
                         2 -> TouchSettings(s, setS, gameRunning)
                         3 -> PadSettings(s, setS, { onSave(s); onOpenKeyMapper() }, { onSave(s); onOpenMappingInfo() })
                         4 -> AudioSettings(s, setS, onEnableMicrophone)
@@ -439,97 +456,37 @@ fun SettingsScreen(
 @Composable private fun ScreenSettings(
     s: DsSettings,
     set: (DsSettings) -> Unit,
-    subPage: String?,
     onSubPage: (String?) -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val options = androidx.compose.runtime.remember(uiContext, androidx.compose.ui.platform.LocalConfiguration.current) { SettingsOptions(uiContext) }
-    val presetOn = s.dualScreenPreset != DualScreenPresets.OFF
-    val panelNote = DeviceProfiles.current(LocalContext.current)?.let { uiContext.getString(R.string.presets_panel_sizes_from_the_profile, it.name) } ?: ""
-    if (subPage == PRESETS_PAGE) {
-        Group(uiContext.getString(R.string.common_scaling))
-        SwitchRow(uiContext.getString(R.string.common_keep_ds_ratio), uiContext.getString(R.string.common_each_screen_holds_256_192_inside_its_panel),
-            s.dsKeepRatio, enabled = presetOn) { set(s.copy(dsKeepRatio = it)) }
-        SwitchRow(uiContext.getString(R.string.presets_same_screen_size), uiContext.getString(R.string.presets_both_screens_take_the_size_of_the_smaller_panel_so_they_line_up_exactly_fil) + panelNote,
-            s.dsSameSize, enabled = presetOn) { set(s.copy(dsSameSize = it)) }
-        SwitchRow(uiContext.getString(R.string.common_integer_scale), uiContext.getString(R.string.common_scales_by_a_whole_number_so_a_ds_pixel_is),
-            s.integerScale, enabled = presetOn) { set(s.copy(integerScale = it)) }
-        val fill = presetOn && (s.dsKeepRatio || s.integerScale)
-        val align = fill || (presetOn && s.dsSameSize)
-        Group(uiContext.getString(R.string.common_this_device))
-        SwitchRow(uiContext.getString(R.string.common_fill_width), uiContext.getString(R.string.settings_let_this_screen_span_the_device_s_width_even),
-            s.dsIntFillW, enabled = fill) { set(s.copy(dsIntFillW = it)) }
-        SwitchRow(uiContext.getString(R.string.common_fill_height), uiContext.getString(R.string.settings_same_vertically),
-            s.dsIntFillH, enabled = fill) { set(s.copy(dsIntFillH = it)) }
-        DropdownRow(uiContext.getString(R.string.common_vertical_alignment), uiContext.getString(R.string.settings_where_the_leftover_space_goes_on_the_device),
-            DualScreenPresets.alignLabels(uiContext), s.dsIntAlign, enabled = align) { set(s.copy(dsIntAlign = it)) }
-        Group(uiContext.getString(R.string.common_external_display))
-        SwitchRow(uiContext.getString(R.string.common_fill_width), uiContext.getString(R.string.settings_let_this_screen_span_the_external_display_s),
-            s.dsExtFillW, enabled = fill) { set(s.copy(dsExtFillW = it)) }
-        SwitchRow(uiContext.getString(R.string.common_fill_height), uiContext.getString(R.string.settings_same_vertically),
-            s.dsExtFillH, enabled = fill) { set(s.copy(dsExtFillH = it)) }
-        DropdownRow(uiContext.getString(R.string.common_vertical_alignment), uiContext.getString(R.string.settings_where_the_leftover_space_goes_on_the_external),
-            DualScreenPresets.alignLabels(uiContext), s.dsExtAlign, enabled = align) { set(s.copy(dsExtAlign = it)) }
-        return
-    }
-
-    Group(uiContext.getString(R.string.common_dual_screen_presets))
-    if (presetOn) {
-        SectionNote(uiContext.getString(R.string.settings_some_settings_are_hidden_the_preset_owns_them))
-    }
-    DropdownRow(uiContext.getString(R.string.common_preset), uiContext.getString(R.string.settings_which_ds_screen_stays_on_the_device_and_which),
-        DualScreenPresets.labels(uiContext), s.dualScreenPreset) { set(DualScreenPresets.apply(s, it)) }
-    NavRow(uiContext.getString(R.string.settings_dualscreen_presets_config), uiContext.getString(R.string.settings_scaling_fill_area_and_vertical_alignment_for)) {
-        onSubPage(PRESETS_PAGE)
-    }
-
-    Group(uiContext.getString(R.string.settings_layout))
-    if (!presetOn) {
-        DropdownRow(uiContext.getString(R.string.settings_screen_layout), uiContext.getString(R.string.settings_how_the_ds_s_two_screens_are_arranged),
-            options.screenLayout, s.screenLayout) { set(s.copy(screenLayout = it)) }
-        DropdownRow(uiContext.getString(R.string.settings_second_layout), uiContext.getString(R.string.settings_alternate_layout_for_the_special_button_swap),
-            options.screenLayout, s.screenLayout2) { set(s.copy(screenLayout2 = it)) }
-    }
-    DropdownRow(uiContext.getString(R.string.settings_rotation), uiContext.getString(R.string.settings_orientation_of_the_device_screen),
-        options.rotation, s.rotationMode) { set(s.copy(rotationMode = it)) }
+    LayoutEditorRow { onSubPage("layoutProfiles") }
+    val transfers = com.seedlessds.app.layouteditor.rememberProfileTransfers()
+    NavRow(uiContext.getString(R.string.layout_profile_import), "layouts.json", transfers.first)
+    NavRow(uiContext.getString(R.string.layout_profile_export), "layouts.json", transfers.second)
+    Group(uiContext.getString(R.string.settings_appearance))
+    NavRow(uiContext.getString(R.string.screen_presets_settings), uiContext.getString(R.string.screen_presets_description)) { onSubPage(PRESETS_PAGE) }
+    DropdownRow(uiContext.getString(R.string.output_mode_name), uiContext.getString(R.string.output_mode_description),
+        listOf(uiContext.getString(R.string.output_mode_seedless), uiContext.getString(R.string.output_mode_mirror)),
+        if (s.extDisplayType == 0) 1 else 0) { set(s.copy(extDisplayType = if (it == 1) 0 else 2)) }
     DropdownRow(uiContext.getString(R.string.settings_image_filter), uiContext.getString(R.string.settings_image_smoothing_scaling_shader),
         options.filter, options.filterValues.indexOf(s.filter).coerceAtLeast(0)) { set(s.copy(filter = options.filterValues[it])) }
-    SwitchRow(uiContext.getString(R.string.common_swap_screens), uiContext.getString(R.string.settings_puts_the_bottom_screen_on_top_and_vice_versa),
-        s.swapScreens) { set(s.copy(swapScreens = it)) }
-    if (!presetOn) {
-        DropdownRow(uiContext.getString(R.string.settings_single_screen), uiContext.getString(R.string.settings_show_only_one_of_the_ds_screens_touch_works),
-            options.singleScreen, if (!s.singleScreen) 0 else if (s.singleBottom) 2 else 1) {
-            set(s.copy(singleScreen = it != 0, singleBottom = it == 2))
-        }
-        SwitchRow(uiContext.getString(R.string.common_integer_scale), uiContext.getString(R.string.settings_scales_both_screens_by_a_whole_number_so_a_ds),
-            s.integerScale) { set(s.copy(integerScale = it)) }
-    }
-    Group(uiContext.getString(R.string.common_external_display))
-    if (!presetOn) {
-        DropdownRow(uiContext.getString(R.string.settings_external_screen_mode), uiContext.getString(R.string.settings_what_to_do_with_a_connected_external_monitor_tv),
-            options.extDisplay, s.extDisplayType) { set(s.copy(extDisplayType = it)) }
-        DropdownRow(uiContext.getString(R.string.settings_screen_on_external_display), uiContext.getString(R.string.settings_which_ds_screen_to_send_to_the_external),
-            options.extScreen, s.extDisplayScreen) { set(s.copy(extDisplayScreen = it)) }
-    }
-    NumberFieldRow(uiContext.getString(R.string.settings_external_display_border), uiContext.getString(R.string.settings_margin_around_the_image_on_the_external),
-        s.extDisplayBorder, 0, 20, uiContext.getString(R.string.percent_unit)) { set(s.copy(extDisplayBorder = it)) }
+    DropdownRow(uiContext.getString(R.string.settings_pad_style), uiContext.getString(R.string.settings_look_of_the_touch_buttons),
+        options.padStyle, s.padStyle) { set(s.copy(padStyle = it)) }
+    DropdownRow(uiContext.getString(R.string.settings_menu_button_position), uiContext.getString(R.string.settings_where_to_place_the_button_that_opens_the_game),
+        options.menuPos, s.menuButtonPos) { set(s.copy(menuButtonPos = it)) }
     NumberFieldRow(uiContext.getString(R.string.settings_internal_screen_delay), uiContext.getString(R.string.settings_frames_to_hold_back_the_built_in_screen_so_it_lines_up_with_a_tv_monitor_th),
         s.extDisplayDelay, 0, 2, uiContext.getString(R.string.settings_frames)) { set(s.copy(extDisplayDelay = it)) }
 }
 
+@Composable private fun LayoutEditorRow(open: () -> Unit) {
+    val context = LocalContext.current
+    Group(context.getString(R.string.layout_profile_layouts))
+    NavRow(context.getString(R.string.layout_profile_layouts), context.getString(R.string.shared_layouts_description), open)
+}
+
 @Composable private fun TouchSettings(s: DsSettings, set: (DsSettings) -> Unit, gameRunning: Boolean) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
-    val options = androidx.compose.runtime.remember(uiContext, androidx.compose.ui.platform.LocalConfiguration.current) { SettingsOptions(uiContext) }
-    Group(uiContext.getString(R.string.settings_appearance))
-    DropdownRow(uiContext.getString(R.string.settings_pad_style), uiContext.getString(R.string.settings_look_of_the_touch_buttons),
-        options.padStyle, s.padStyle) { set(s.copy(padStyle = it)) }
-    SliderRow(uiContext.getString(R.string.settings_control_opacity), uiContext.getString(R.string.settings_transparency_of_the_buttons_at_0_they_re),
-        (s.controllerAlpha * 100).toInt(), 0, 100, uiContext.getString(R.string.percent_unit)) { set(s.copy(controllerAlpha = it / 100f)) }
-    SwitchRow(uiContext.getString(R.string.settings_show_start_select), uiContext.getString(R.string.settings_shows_the_start_and_select_buttons_on_screen),
-        s.showStartSelect) { set(s.copy(showStartSelect = it)) }
-    DropdownRow(uiContext.getString(R.string.settings_menu_button_position), uiContext.getString(R.string.settings_where_to_place_the_button_that_opens_the_game),
-        options.menuPos, s.menuButtonPos) { set(s.copy(menuButtonPos = it)) }
-
     Group(uiContext.getString(R.string.settings_behavior))
     SwitchRow(uiContext.getString(R.string.settings_low_latency),
         if (gameRunning) uiContext.getString(R.string.settings_locked_while_a_game_is_running_close_the_game_to_change_it)
@@ -537,7 +494,11 @@ fun SettingsScreen(
         s.lowLatency, enabled = !gameRunning) { set(s.copy(lowLatency = it)) }
     SwitchRow(uiContext.getString(R.string.settings_hide_when_a_gamepad_is_connected),
         uiContext.getString(R.string.settings_hides_the_on_screen_buttons_when_a_controller),
-        s.hideControlsWithGamepad) { set(s.copy(hideControlsWithGamepad = it)) }
+        s.hideControlsWithGamepad) { set(s.copy(hideControlsWithGamepad = it, disableMapped = !it && s.disableMapped)) }
+    SwitchRow(uiContext.getString(R.string.settings_hide_already_mapped_buttons), uiContext.getString(R.string.settings_removes_from_the_touch_pad_the_buttons_you),
+        s.disableMapped && !s.hideControlsWithGamepad) {
+        set(s.copy(disableMapped = it, hideControlsWithGamepad = !it && s.hideControlsWithGamepad))
+    }
     SwitchRow(uiContext.getString(R.string.settings_vibrate_on_press), uiContext.getString(R.string.settings_vibrates_when_touching_the_touch_buttons),
         s.hapticFeedback) { set(s.copy(hapticFeedback = it)) }
     SwitchRow(uiContext.getString(R.string.settings_slide_face_buttons), uiContext.getString(R.string.settings_slide_face_buttons_description),
@@ -553,13 +514,6 @@ fun SettingsScreen(
     SliderRow(uiContext.getString(R.string.settings_button_touch_zone), uiContext.getString(R.string.settings_enlarges_the_sensitive_area_of_the_face),
         ((s.buttonModifier - 1f) * 50).toInt(), 0, 100, uiContext.getString(R.string.percent_unit)) { set(s.copy(buttonModifier = 1f + it / 50f)) }
 
-    Group(uiContext.getString(R.string.settings_special_buttons))
-    DropdownRow(uiContext.getString(R.string.settings_special_button_i), uiContext.getString(R.string.settings_function_of_the_1st_extra_on_screen_button),
-        options.extraFuncs, s.extraFunc1) { set(s.copy(extraFunc1 = it)) }
-    DropdownRow(uiContext.getString(R.string.settings_special_button_ii), uiContext.getString(R.string.settings_function_of_the_2nd_extra_on_screen_button),
-        options.extraFuncs, s.extraFunc2) { set(s.copy(extraFunc2 = it)) }
-    DropdownRow(uiContext.getString(R.string.settings_special_button_iii), uiContext.getString(R.string.settings_function_of_the_3rd_extra_on_screen_button),
-        options.extraFuncs, s.extraFunc3) { set(s.copy(extraFunc3 = it)) }
 }
 
 @Composable private fun PadSettings(
@@ -581,9 +535,7 @@ fun SettingsScreen(
     SliderRow(uiContext.getString(R.string.settings_stick_deadzone), uiContext.getString(R.string.settings_threshold_before_the_stick_registers_movement),
         (s.analogDeadzone * 100).toInt(), 0, 100, uiContext.getString(R.string.percent_unit)) { set(s.copy(analogDeadzone = it / 100f)) }
 
-    Group(uiContext.getString(R.string.settings_overlay))
-    SwitchRow(uiContext.getString(R.string.settings_hide_already_mapped_buttons), uiContext.getString(R.string.settings_removes_from_the_touch_pad_the_buttons_you),
-        s.disableMapped) { set(s.copy(disableMapped = it)) }
+
 }
 
 @Composable private fun AudioSettings(s: DsSettings, set: (DsSettings) -> Unit, onEnableMicrophone: () -> Unit) {

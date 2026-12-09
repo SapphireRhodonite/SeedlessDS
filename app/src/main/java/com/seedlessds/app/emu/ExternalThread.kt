@@ -53,6 +53,56 @@ internal class ExternalThread(
     private var outputW = 0; private var outputH = 0
     private var outputUnavailable = false
     private val outputBlitter = DirectBlit()
+    private val unitRect = floatArrayOf(0f, 0f, 1f, 1f)
+    private val layersOutput = ProfileLayerOutput()
+    private var cachedLayers: ProfileLayers? = null
+    private var tileBuffers = IntArray(0)
+
+    private fun releaseTiles() {
+        GLES20.glDeleteBuffers(tileBuffers.size, tileBuffers, 0)
+        tileBuffers = IntArray(0)
+        cachedLayers = null
+    }
+
+    private fun tileGeometry(layers: ProfileLayers) {
+        if (cachedLayers == layers) return
+        releaseTiles()
+        tileBuffers = IntArray(layers.tiles.size)
+        GLES20.glGenBuffers(tileBuffers.size, tileBuffers, 0)
+        for ((index, tile) in layers.tiles.withIndex()) {
+            val r = tile.rect
+            val quad = quadNdc(layers.atlasWidth, layers.atlasHeight,
+                floatArrayOf(0f, r.y.toFloat(), r.width.toFloat(), r.height.toFloat()))
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, tileBuffers[index])
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, 192, null, GLES20.GL_STATIC_DRAW)
+            writeVbo(0, quad)
+            writeVbo(48, QUAD_FULL)
+            writeVbo(96, UV_EXT)
+        }
+        cachedLayers = layers
+    }
+
+    private fun drawProfile(w: Int, h: Int, sw: Int, sh: Int, top: Int, bottom: Int,
+                            destination: Int, flip: Boolean): Boolean {
+        val panel = ExternalLayout.profile?.takeIf { it.matches(w, h) } ?: return false
+        val background = ExternalLayout.background
+        if (panel.simple && background == null) return false
+        val layers = panel.layers
+        if (!layersOutput.prepare(layers)) return false
+        layersOutput.bind()
+        prepareChain(layers.atlasWidth, layers.atlasHeight, unitRect, sw, sh, false)
+        tileGeometry(layers)
+        for ((index, tile) in layers.tiles.withIndex()) {
+            val r = tile.rect
+            val texture = if (tile.bottom) bottom else top
+            if (texture == 0) continue
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, tileBuffers[index])
+            GLES20.glDisable(GLES20.GL_BLEND)
+            SeedlessCore.extfxRender(texture, if (tile.bottom) 1 else 0, 0, 6, r.width, r.height)
+        }
+        layersOutput.present(layers, background, destination, extVbo, flip)
+        return true
+    }
     private var outputPipeline: ExternalOutputPipeline? = null
     private var queuedOutput: ExternalOutput? = null
     private var queuedOutputUnavailable = -1
@@ -161,7 +211,6 @@ internal class ExternalThread(
             ready = null
             check(v == null || waitForTextureFence(dpy, v)) { "External source fence wait failed" }
             val r = ExternalLayout.rect(geometry.width, geometry.height)
-            prepareChain(geometry.width, geometry.height, r, sw, sh, true)
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, output.framebuffer)
             com.seedlessds.app.SeedlessBridge.fboDest(output.framebuffer)
             GLES20.glViewport(0, 0, geometry.width, geometry.height)
@@ -171,7 +220,8 @@ internal class ExternalThread(
             val screen = DualScreenPresets.externalScreen(settings)
             val texture = if (screen == 1) bottom else top
             try {
-                if (texture != 0) {
+                if (texture != 0 && !drawProfile(geometry.width, geometry.height, sw, sh, top, bottom, output.framebuffer, true)) {
+                    prepareChain(geometry.width, geometry.height, r, sw, sh, true)
                     GLES20.glDisable(GLES20.GL_BLEND)
                     SeedlessCore.extfxRender(texture, screen, 0, 6, r[2].toInt().coerceAtLeast(1), r[3].toInt().coerceAtLeast(1))
                 }
@@ -230,6 +280,7 @@ internal class ExternalThread(
         outputPipeline = null
         if (restored) {
             releaseOutputTarget()
+            if (EGL14.eglGetCurrentContext() == ctx) { layersOutput.release(); releaseTiles() }
             outputBlitter.release()
         } else {
             outputFbo = 0; outputTex = 0; outputW = 0; outputH = 0
@@ -267,8 +318,9 @@ internal class ExternalThread(
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, 192, null, GLES20.GL_DYNAMIC_DRAW)
             writeVbo(48, QUAD_FULL); writeVbo(96, UV_EXT)
         } else GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, extVbo)
-        if (chainReady && cfgApp.displayFilter == chainFilter && sw == chainSw && sh == chainSh &&
-            width == chainW && height == chainH && r.contentEquals(chainRect) && target == chainTarget) return
+        val resize = !chainReady || cfgApp.displayFilter != chainFilter || sw != chainSw || sh != chainSh ||
+            width != chainW || height != chainH
+        if (!resize && r.contentEquals(chainRect) && target == chainTarget) return
         val quad = quadNdc(width, height, r)
         if (target) for (i in 1 until quad.size step 2) quad[i] = -quad[i]
         writeVbo(0, quad)
@@ -278,9 +330,9 @@ internal class ExternalThread(
             if (fxResult != 0) com.seedlessds.app.AppLog.w("reconDS", "extfxLoad failed ($fxResult): $fxPath, using the default shader")
             chainFilter = cfgApp.displayFilter
         }
-        SeedlessCore.extfxSetup(sw, sh, 0, 0, width, height)
+        if (resize) SeedlessCore.extfxSetup(sw, sh, 0, 0, width, height)
         chainSw = sw; chainSh = sh; chainW = width; chainH = height; chainRect = r.copyOf(); chainTarget = target; chainReady = true
-        com.seedlessds.app.AppLog.i("reconDS", "EXTERNAL-THREAD chain ${cfgApp.displayFilter} source ${sw}x${sh} surface ${width}x${height}")
+        if (resize) com.seedlessds.app.AppLog.i("reconDS", "EXTERNAL-THREAD chain ${cfgApp.displayFilter} source ${sw}x${sh} surface ${width}x${height}")
     }
 
     private fun releaseOutputTarget() {
@@ -372,7 +424,6 @@ internal class ExternalThread(
         }
         val r = ExternalLayout.rect(snap.width, snap.height)
         val target = separate || useOutputFence && prepareOutputTarget(snap.width, snap.height)
-        prepareChain(snap.width, snap.height, r, sw, sh, target)
         val framebuffer = if (separate) pipeline!!.framebuffer else if (target) outputFbo else 0
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffer)
         if (target) com.seedlessds.app.SeedlessBridge.fboDest(framebuffer)
@@ -384,11 +435,12 @@ internal class ExternalThread(
         val screen = DualScreenPresets.externalScreen(cfgApp)
         val tex = if (screen == 1) bottom else top
         try {
-            if (tex != 0) {
+            if (tex != 0 && !drawProfile(snap.width, snap.height, sw, sh, top, bottom, framebuffer, target)) {
+                prepareChain(snap.width, snap.height, r, sw, sh, target)
                 GLES20.glDisable(GLES20.GL_BLEND)
                 SeedlessCore.extfxRender(tex, screen, 0, 6, r[2].toInt().coerceAtLeast(1), r[3].toInt().coerceAtLeast(1))
-                if (!useOutputFence) GLES20.glFinish()
             }
+            if (tex != 0 && !useOutputFence) GLES20.glFinish()
         } finally {
             if (target) com.seedlessds.app.SeedlessBridge.fboDest(0)
         }

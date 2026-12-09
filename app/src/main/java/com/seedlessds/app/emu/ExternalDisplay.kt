@@ -1,5 +1,8 @@
 package com.seedlessds.app.emu
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.app.Activity
 import androidx.core.content.ContextCompat
 import android.app.Presentation
@@ -60,19 +63,22 @@ object ExternalSurface {
 }
 
 object ExternalLayout {
+    @Volatile internal var profile: EditedPanel? = null
+    @Volatile internal var background: LayerBackground? = null
+
     @Volatile var dpi: FloatArray? = null
 
     fun rect(viewW: Int, viewH: Int): FloatArray {
         if (viewW <= 0 || viewH <= 0) return floatArrayOf(0f, 0f, 0f, 0f)
         val cfg = SettingsRepo.current
+        profile?.pixels(viewW, viewH)?.let { return it }
         val fullscreen = cfg.extDisplayType == 2
-        var border = (1f - cfg.extDisplayBorder / 100f) * ControlLayout.extScale.coerceIn(0.25f, 1f)
+        val border = (1f - cfg.extDisplayBorder / 100f) * ControlLayout.extScale.coerceIn(0.25f, 1f)
         var fracW = 1f
         var fracH = 1f
-        var alignShift = 0f
+        
         if (cfg.dualScreenPreset != DualScreenPresets.OFF) {
             dpi.let { d -> DualScreenPresets.publishExternal(DualScreenPresets.panel(viewW, viewH, d?.get(0) ?: 0f, d?.get(1) ?: 0f, d?.get(2)?.toInt() ?: 0)) }
-            if (cfg.dsSameSize) border = 1f
             val r = DualScreenPresets.rect(
                 viewW.toFloat(), viewH.toFloat(),
                 keepRatio = cfg.dsKeepRatio,
@@ -80,30 +86,24 @@ object ExternalLayout {
                 fillW = cfg.dsExtFillW,
                 fillH = cfg.dsExtFillH,
                 align = cfg.dsExtAlign,
+                horizontal = cfg.dsExtHorizontal,
                 sameSize = cfg.dsSameSize,
                 own = DualScreenPresets.panelExternal,
                 other = DualScreenPresets.panelInternal,
             )
-            fracW = r[2] / viewW
-            fracH = r[3] / viewH
-            alignShift = ((viewH - r[3]) / 2f - r[1]) / viewH * 2f
+            return r
         } else if (!fullscreen) {
             val srcAspect = 256f / 192f
             val dispAspect = viewW.toFloat() / viewH.toFloat()
             if (dispAspect > srcAspect) fracW = srcAspect / dispAspect else fracH = dispAspect / srcAspect
-            if (cfg.integerScale) {
-                val fitted = viewW * fracW
-                val factor = kotlin.math.floor(fitted / 256f).coerceAtLeast(1f)
-                fracW = (256f * factor) / viewW
-                fracH = (192f * factor) / viewH
-            }
         }
-        return floatArrayOf(
+        val slot = floatArrayOf(
             (1f - fracW * border) / 2f * viewW,
-            ((1f - fracH * border) / 2f - alignShift / 2f) * viewH,
+            ((1f - fracH * border) / 2f) * viewH,
             fracW * border * viewW,
             fracH * border * viewH,
         )
+        return if (cfg.dualScreenPreset == DualScreenPresets.OFF) cfg.layoutSlotFit(true, external = true).fit(slot) else slot
     }
 }
 
@@ -131,7 +131,8 @@ class ExtSurfaceView(context: Context, private val lowLatency: Boolean) : Surfac
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (touchSink == null || DualScreenPresets.externalScreen(SettingsRepo.current) != 1) {
+        val profile = ExternalLayout.profile?.takeIf { it.matches(width, height) }
+        if (touchSink == null || (profile == null && DualScreenPresets.externalScreen(SettingsRepo.current) != 1)) {
             stylusInput.cancel()
             return false
         }
@@ -139,7 +140,11 @@ class ExtSurfaceView(context: Context, private val lowLatency: Boolean) : Surfac
         val index = event.actionIndex
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                val accepted = stylusInput.down(event.getPointerId(index).toLong(), event.getX(index), event.getY(index), rect)
+                val id = event.getPointerId(index).toLong()
+                val x = event.getX(index)
+                val y = event.getY(index)
+                val accepted = if (profile == null) stylusInput.down(id, x, y, rect)
+                    else profile.layers.touchTarget(x, y)?.let { stylusInput.downInLayer(id, x, y, it) } == true
                 if (accepted && lowLatency) requestUnbufferedDispatch(event)
             }
             MotionEvent.ACTION_MOVE -> {
@@ -222,6 +227,10 @@ private class DsPresentation(
     val glView = ExtSurfaceView(context, lowLatency).apply { this.touchSink = touchSink }
     private val frame = if (cloneFrame) PhantomFrame(context) { listOf(glView.screenRectPx) } else null
     private val overlay = ExtEditOverlay(context, onTap).apply { glRef = glView; visibility = View.GONE }
+    private val pauseShade = View(context).apply { setBackgroundColor(0xD6000000.toInt()); visibility = View.GONE }
+    lateinit var content: FrameLayout
+        private set
+
     private fun buildContent(): FrameLayout {
         runCatching {
             val dm = android.util.DisplayMetrics()
@@ -230,10 +239,11 @@ private class DsPresentation(
             ExternalLayout.dpi = floatArrayOf(physical ?: dm.xdpi, physical ?: dm.ydpi, dm.densityDpi.toFloat())
             com.seedlessds.app.AppLog.w("reconDS", "EXTERNAL dpi=${dm.xdpi}x${dm.ydpi} density=${dm.densityDpi} ${dm.widthPixels}x${dm.heightPixels}")
         }
-        val root = FrameLayout(context)
+        val root = FrameLayout(context).also { content = it }
         root.addView(glView, FrameLayout.LayoutParams(-1, -1))
         frame?.let { root.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        root.addView(pauseShade, FrameLayout.LayoutParams(-1, -1))
         return root
     }
 
@@ -251,13 +261,15 @@ private class DsPresentation(
         }
     }
     fun setEdit(editing: Boolean, selected: Boolean) = overlay.setState(editing, selected)
+    fun setPauseShade(shown: Boolean) { pauseShade.visibility = if (shown) View.VISIBLE else View.GONE }
     fun applyDisplaySettings() { overlay.invalidate(); frame?.invalidate() }
 }
 
 class ExternalDisplayManager(private val ctx: Activity, private val lowLatency: Boolean, private val cloneFrame: Boolean = false) {
     private val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-    private var presentation: DsPresentation? = null
+    private var presentation by mutableStateOf<DsPresentation?>(null)
     private var started = false
+    private var pauseShade = false
 
     @Volatile var touchSink: ((Boolean, Int) -> Unit)? = null
 
@@ -283,11 +295,13 @@ class ExternalDisplayManager(private val ctx: Activity, private val lowLatency: 
         dismiss()
     }
 
+    internal val controlsHost: FrameLayout? get() = presentation?.content
     val isConnected: Boolean get() = presentation != null
     @Volatile var onTap: (() -> Unit)? = null
     @Volatile private var editing = false
     @Volatile private var extSelected = false
     fun applyDisplaySettings() { presentation?.applyDisplaySettings() }
+    fun setPauseShade(shown: Boolean) { pauseShade = shown; presentation?.setPauseShade(shown) }
     fun setEdit(editing: Boolean, selected: Boolean) {
         this.editing = editing; this.extSelected = selected
         presentation?.setEdit(editing, selected)
@@ -328,13 +342,14 @@ class ExternalDisplayManager(private val ctx: Activity, private val lowLatency: 
         val hostContent = presentations.none { it.displayId == disp.displayId }
         val next = DsPresentation(ctx, disp, openPanel, hostContent, lowLatency, cloneFrame, touchSink) { onTap?.invoke() }
         next.setEdit(editing, extSelected)
+        next.setPauseShade(pauseShade)
         presentation = next.takeIf { runCatching { it.showOnPanel() }.getOrDefault(false) }
         ExternalSurface.attached = presentation != null
         if (presentation == null) ExternalInfoController.reservePanel(this, null)
     }
 }
 
-private fun Display.isBuiltInPanel(): Boolean {
+internal fun Display.isBuiltInPanel(): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         when (deviceProductInfo?.connectionToSinkType) {
             DeviceProductInfo.CONNECTION_TO_SINK_BUILT_IN -> return true

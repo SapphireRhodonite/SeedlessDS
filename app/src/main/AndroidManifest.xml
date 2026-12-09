@@ -150,5 +150,6 @@
             android:targetActivity=".emu.EmulatorActivity"
             android:exported="true" />
 
+        <activity android:name=".layouteditor.backgrounds.LayoutGalleryActivity" android:exported="false" />
     </application>
 </manifest>

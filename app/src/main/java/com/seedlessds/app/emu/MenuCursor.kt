@@ -31,6 +31,7 @@ fun rememberMenuCursor(
     onAccept: (Int) -> Unit,
     onCancel: () -> Unit,
     onTab: ((Int) -> Unit)? = null,
+    shortcut: ((Int, Int) -> Boolean)? = null,
 ): MenuCursor {
     val cursor = remember { MenuCursor(initial) }
     LaunchedEffect(count) {
@@ -39,10 +40,12 @@ fun rememberMenuCursor(
 
     val accept by androidx.compose.runtime.rememberUpdatedState(onAccept)
     val cancel by androidx.compose.runtime.rememberUpdatedState(onCancel)
+    val extra by androidx.compose.runtime.rememberUpdatedState(shortcut)
     val tab by androidx.compose.runtime.rememberUpdatedState(onTab)
 
     DisposableEffect(count, columns) {
         MenuKeyRouter.handler = handler@{ key ->
+            if (extra?.invoke(cursor.index, key) == true) return@handler true
             if (MenuKeyRouter.isCancel(key)) { cancel(); return@handler true }
             tab?.let { switch ->
                 if (MenuKeyRouter.isPrevTab(key)) { switch(-1); return@handler true }
@@ -79,20 +82,28 @@ val LocalRowCursor = androidx.compose.runtime.compositionLocalOf<RowCursorState?
 fun RowCursorHost(
     onCancel: () -> Unit,
     resetKey: Any? = Unit,
+    initialRow: Int = 0,
     onTab: ((Int) -> Unit)? = null,
     scroll: ScrollState? = null,
+    shortcut: ((Int, Int) -> Boolean)? = null,
+    onFocus: ((Int) -> Unit)? = null,
+    restoreScroll: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val state = remember(resetKey) { RowCursorState() }
     val cursor = rememberMenuCursor(
         count = state.total,
+        initial = initialRow,
         onAccept = { state.actions[state.selected]?.invoke() },
         onCancel = onCancel,
         onTab = onTab,
+        shortcut = shortcut,
     )
-    LaunchedEffect(cursor.index) { state.selected = cursor.index }
+    LaunchedEffect(cursor.index) { state.selected = cursor.index; onFocus?.invoke(cursor.index) }
     val center = remember { CenterScroll() }
-    if (scroll != null) center.Drive(scroll, state.selected)
+    var moved by remember { androidx.compose.runtime.mutableStateOf(!restoreScroll) }
+    if (cursor.index != initialRow) androidx.compose.runtime.SideEffect { moved = true }
+    if (scroll != null && moved) center.Drive(scroll, state.selected)
     androidx.compose.runtime.CompositionLocalProvider(
         LocalRowCursor provides state,
         LocalCenterScroll provides if (scroll != null) center else null,

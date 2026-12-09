@@ -1,5 +1,8 @@
 package com.seedlessds.app.emu
 
+import kotlinx.coroutines.launch
+import com.seedlessds.app.layouteditor.domain.model.layout.LayoutConfiguration
+import androidx.compose.material.icons.rounded.MoreVert
 import com.seedlessds.app.R
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,36 +31,121 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun PresetsScreen(
+internal fun PresetsScreen(
     settings: DsSettings,
     onChange: (DsSettings) -> Unit,
+    layoutGameKey: String? = null,
+    inGame: Boolean = false,
+    onGapChanged: () -> Unit = {},
+    onLayoutChanged: suspend () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
-    var page by remember { mutableStateOf(Page.MAIN) }
-    val scroll = rememberScrollState()
+    val dual = com.seedlessds.app.layouteditor.rememberEditorDisplays() != null && settings.extDisplayType != 0
+    val ids = if (dual) listOf(0, 1, 2) else listOf(-1, 0, 1, 2, 4, 5, 6)
+    val labels = if (dual) listOf(R.string.saved_layout_disabled, R.string.order_internal_top, R.string.order_internal_bottom)
+        else listOf(R.string.saved_layout_disabled, R.string.settings_landscape_1_1, R.string.settings_landscape_x_1, R.string.settings_vertical, R.string.settings_fullscreen, R.string.layout_touch_hybrid, R.string.layout_vertical_gap)
+    val selected = if (dual) settings.dualScreenPreset else settings.singlePanelPreset
+    val presetOn = if (dual) selected != DualScreenPresets.OFF else selected in ids.drop(1)
+    var page by remember(dual) { mutableStateOf(Page.MAIN) }
+    fun goBack() { if (page == Page.MAIN) onBack() else page = Page.MAIN }
+    androidx.activity.compose.BackHandler(enabled = page != Page.MAIN) { goBack() }
+    val scroll = androidx.compose.runtime.key(page) { rememberScrollState() }
+    var mainFocus by remember(dual) { androidx.compose.runtime.mutableIntStateOf(0) }
+    var listFocus by remember(dual) { androidx.compose.runtime.mutableIntStateOf(-1) }
+    val titleId = if (inGame) R.string.screen_presets_name else R.string.screen_presets_settings
+    val store = remember(uiContext) { com.seedlessds.app.layouteditor.LayoutProfiles(uiContext) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var layouts by remember(layoutGameKey, dual) { mutableStateOf<com.seedlessds.app.layouteditor.LayoutProfiles.Selection?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(store, layoutGameKey, dual) {
+        try { layouts = store.selection(layoutGameKey, dual) }
+        catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (_: Exception) { android.widget.Toast.makeText(uiContext, R.string.layout_profile_storage_error, android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    val custom = !presetOn && layouts?.effective != null
+    var gap by remember { androidx.compose.runtime.mutableIntStateOf(SettingsRepo.screenGapDp) }
+    fun choose(activate: Boolean = true, write: suspend () -> Unit) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            try {
+                write()
+                layouts = store.selection(layoutGameKey, dual)
+                if (activate) onLayoutChanged()
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (_: Exception) { android.widget.Toast.makeText(uiContext, R.string.layout_profile_storage_error, android.widget.Toast.LENGTH_SHORT).show() }
+            finally { saving = false }
+        }
+    }
 
+    var editing by remember(dual) { mutableStateOf<LayoutConfiguration?>(null) }
+    var pending by remember(dual) { mutableStateOf<LayoutConfiguration?>(null) }
+    pending?.let { layout ->
+        com.seedlessds.app.layouteditor.ui.layouts.ui.ConfirmLayoutDelete(layout, { pending = null }) {
+            pending = null
+            choose(!presetOn && layout.id == layouts?.effective?.id) { store.remove(requireNotNull(layout.id)) }
+        }
+    }
+    editing?.let { draft ->
+        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = Color.Black) {
+            com.seedlessds.app.layouteditor.ProfileEditor(draft, null, dual,
+                save = { layout, copy ->
+                    val select = copy || draft.id == null
+                    val saved = store.save(layout, copy, layoutGameKey, select, dual)
+                    layouts = store.selection(layoutGameKey, dual)
+                    if (select || !presetOn && saved == layouts?.effective?.id) onLayoutChanged()
+                },
+                done = { editing = null })
+        }
+        return
+    }
+    val selectedRow = layouts?.let { state ->
+        val i = state.layouts.indexOfFirst { it.id == state.effective?.id }
+        if (i < 0) 0 else i + 1 + (if (inGame || layoutGameKey != null) 1 else 0)
+    } ?: 0
+    val offset = if (inGame || layoutGameKey != null) 2 else 1
+    val focused = if (page == Page.LAYOUTS) layouts?.layouts?.getOrNull(listFocus - offset) else null
     SeedlessScreenScaffold(
+        translucent = inGame,
         title = when (page) {
-            Page.MAIN -> uiContext.getString(R.string.common_dual_screen_presets)
+            Page.MAIN -> uiContext.getString(titleId)
+            Page.LAYOUTS -> uiContext.getString(R.string.layout_profile_layouts)
             Page.FILL -> uiContext.getString(R.string.presets_fill_area)
+            Page.HORIZONTAL -> uiContext.getString(R.string.horizontal_alignment)
             Page.ALIGN -> uiContext.getString(R.string.common_vertical_alignment)
         },
         subtitle = when (page) {
-            Page.MAIN -> if (settings.dualScreenPreset == DualScreenPresets.OFF) uiContext.getString(R.string.presets_disabled) else uiContext.getString(R.string.common_active_3)
-            else -> uiContext.getString(R.string.common_dual_screen_presets_2)
+            Page.MAIN -> if (!presetOn) uiContext.getString(R.string.presets_disabled) else uiContext.getString(R.string.common_active_3)
+            Page.LAYOUTS -> uiContext.getString(titleId)
+            else -> uiContext.getString(titleId)
         },
-        onBack = { if (page == Page.MAIN) onBack() else page = Page.MAIN },
+        onBack = ::goBack,
         hints = listOf(
             GamepadHint(null, uiContext.getString(R.string.common_navigate)),
             GamepadHint(uiContext.getString(R.string.button_a), uiContext.getString(R.string.common_change)),
             GamepadHint(uiContext.getString(R.string.button_b), uiContext.getString(R.string.common_back)),
-        ),
+        ) + if (focused == null) emptyList() else listOf(
+            GamepadHint("X", uiContext.getString(R.string.layout_profile_edit)),
+            GamepadHint("Y", uiContext.getString(R.string.layout_profile_delete))),
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
+            androidx.compose.runtime.key(page, dual, page == Page.MAIN && !inGame && presetOn, page == Page.MAIN && custom, if (page == Page.MAIN) selected else null, if (page == Page.LAYOUTS) layouts else null) {
             RowCursorHost(
-                onCancel = { if (page == Page.MAIN) onBack() else page = Page.MAIN },
+                onCancel = ::goBack,
                 resetKey = page,
+                initialRow = when (page) { Page.MAIN -> mainFocus; Page.LAYOUTS -> selectedRow; else -> 0 },
+                restoreScroll = page == Page.MAIN,
+                onFocus = { if (page == Page.MAIN) mainFocus = it else if (page == Page.LAYOUTS) listFocus = it },
+                shortcut = { index, key ->
+                    val item = if (page == Page.LAYOUTS) layouts?.layouts?.getOrNull(index - offset) else null
+                    when {
+                        item == null || saving -> page == Page.LAYOUTS && (key == android.view.KeyEvent.KEYCODE_BUTTON_X || key == android.view.KeyEvent.KEYCODE_BUTTON_Y)
+                        key == android.view.KeyEvent.KEYCODE_BUTTON_X -> { editing = item; true }
+                        key == android.view.KeyEvent.KEYCODE_BUTTON_Y -> { pending = item; true }
+                        else -> false
+                    }
+                },
                 scroll = scroll,
             ) {
                 Column(
@@ -69,24 +157,34 @@ fun PresetsScreen(
                         .verticalScroll(scroll)
                         .padding(horizontal = 16.dp),
                 ) {
-                    val presetOn = settings.dualScreenPreset != DualScreenPresets.OFF
                     val panelNote = DeviceProfiles.current(androidx.compose.ui.platform.LocalContext.current)?.let { uiContext.getString(R.string.presets_panel_sizes_from_the_profile, it.name) } ?: ""
-                    val fillEnabled = presetOn && (settings.dsKeepRatio || settings.integerScale)
-                    val alignEnabled = fillEnabled || (presetOn && settings.dsSameSize)
                     when (page) {
                         Page.MAIN -> {
-                            if (!presetOn) {
-                                SeedlessSectionLabel(uiContext.getString(R.string.presets_presets_disabled_the_layout_settings_apply_as))
+                            if (inGame || !presetOn) {
+                                SeedlessRow(modifier = Modifier.padding(vertical = 3.dp),
+                                    external = info(uiContext.getString(R.string.layout_profile_layouts),
+                                        uiContext.getString(if (presetOn) R.string.shared_layouts_description else R.string.presets_presets_disabled_the_layout_settings_apply_as)),
+                                    onClick = { page = Page.LAYOUTS }) {
+                                    RowLabel(uiContext.getString(R.string.layout_profile_layouts), Modifier.weight(1f))
+                                    Chevron()
+                                }
                             }
                             SeedlessSectionLabel(uiContext.getString(R.string.common_preset))
-                            DualScreenPresets.labels(uiContext).forEachIndexed { i, label ->
+                            labels.forEachIndexed { i, resource ->
+                                val label = uiContext.getString(resource)
                                 SeedlessRow(
                                     modifier = Modifier.padding(vertical = 3.dp),
-                                    external = info(label, presetDescriptions(uiContext)[i]),
-                                    onClick = { onChange(DualScreenPresets.apply(settings, i)) },
+                                    external = info(label, uiContext.getString(R.string.screen_presets_description)),
+                                    onClick = { mainFocus = i + (if (inGame || i == 0) 1 else 0); onChange(when {
+                                        dual -> settings.copy(dualScreenPreset = ids[i])
+                                        ids[i] in 0..2 -> settings.copy(singlePanelPreset = ids[i], singleRatio = 1,
+                                            singleFillW = false, singleFillH = false, singleBottomFillW = false, singleBottomFillH = false,
+                                            singleAlign = 1, singleBottomAlign = 1, singleHorizontal = 1, singleBottomHorizontal = 1)
+                                        else -> settings.copy(singlePanelPreset = ids[i])
+                                    }) },
                                 ) {
                                     RowLabel(label, Modifier.weight(1f))
-                                    if (i == settings.dualScreenPreset) {
+                                    if (ids[i] == selected) {
                                         Icon(
                                             Icons.Rounded.Check, null,
                                             tint = seedless.green,
@@ -99,110 +197,162 @@ fun PresetsScreen(
                             SeedlessSectionLabel(uiContext.getString(R.string.common_scaling))
                             SeedlessToggleRow(
                                 label = uiContext.getString(R.string.common_keep_ds_ratio),
-                                checked = settings.dsKeepRatio,
-                                enabled = presetOn,
+                                checked = if (dual) settings.dsKeepRatio else settings.singleKeepRatio(),
                                 external = info(uiContext.getString(R.string.common_keep_ds_ratio), uiContext.getString(R.string.common_each_screen_holds_256_192_inside_its_panel)),
-                                onToggle = { onChange(settings.copy(dsKeepRatio = it)) },
+                                onToggle = { onChange(if (dual) settings.copy(dsKeepRatio = it) else settings.copy(singleRatio = if (it) 1 else 0)) },
                             )
-                            SeedlessToggleRow(
+                            if (dual) SeedlessToggleRow(
                                 label = uiContext.getString(R.string.presets_same_screen_size),
                                 checked = settings.dsSameSize,
-                                enabled = presetOn,
                                 external = info(uiContext.getString(R.string.presets_same_screen_size), uiContext.getString(R.string.presets_both_screens_take_the_size_of_the_smaller_panel_so_they_line_up_exactly_fil) + panelNote),
                                 onToggle = { onChange(settings.copy(dsSameSize = it)) },
                             )
                             SeedlessToggleRow(
                                 label = uiContext.getString(R.string.common_integer_scale),
-                                checked = settings.integerScale,
-                                enabled = presetOn,
+                                checked = if (dual) settings.integerScale else settings.singleInteger,
                                 external = info(uiContext.getString(R.string.common_integer_scale), uiContext.getString(R.string.common_scales_by_a_whole_number_so_a_ds_pixel_is)),
-                                onToggle = { onChange(settings.copy(integerScale = it)) },
+                                onToggle = { onChange(if (dual) settings.copy(integerScale = it) else settings.copy(singleInteger = it)) },
                             )
                             Spacer(Modifier.height(10.dp))
-                            SeedlessRow(
-                                modifier = Modifier.padding(vertical = 3.dp),
-                                enabled = fillEnabled,
-                                external = info(uiContext.getString(R.string.presets_fill_area), uiContext.getString(R.string.presets_let_each_screen_span_its_panel_even_where_the)),
-                                onClick = { page = Page.FILL },
-                            ) {
-                                RowLabel(uiContext.getString(R.string.presets_fill_area), Modifier.weight(1f))
-                                Chevron()
-                            }
-                            SeedlessRow(
-                                modifier = Modifier.padding(vertical = 3.dp),
-                                enabled = alignEnabled,
-                                external = info(uiContext.getString(R.string.common_vertical_alignment), uiContext.getString(R.string.presets_where_the_space_left_over_goes_on_each_panel)),
-                                onClick = { page = Page.ALIGN },
-                            ) {
-                                RowLabel(uiContext.getString(R.string.common_vertical_alignment), Modifier.weight(1f))
-                                Chevron()
+                            if (!custom) {
+                                if (!dual && selected !in listOf(4, 5, 6)) {
+                                    SeedlessRow(onClick = {
+                                        SettingsRepo.cycleScreenGap(uiContext)
+                                        gap = SettingsRepo.screenGapDp
+                                        onGapChanged()
+                                    }) {
+                                        RowLabel(uiContext.getString(R.string.screen_gap), Modifier.weight(1f))
+                                        RowLabel(uiContext.getString(when (gap) {
+                                            8 -> R.string.screen_gap_small
+                                            16 -> R.string.settings_medium
+                                            24 -> R.string.screen_gap_large
+                                            else -> R.string.settings_off
+                                        }))
+                                    }
+                                }
+                                SeedlessRow(
+                                    modifier = Modifier.padding(vertical = 3.dp),
+                                    external = info(uiContext.getString(R.string.presets_fill_area), uiContext.getString(R.string.presets_let_each_screen_span_its_panel_even_where_the)),
+                                    onClick = { page = Page.FILL },
+                                ) {
+                                    RowLabel(uiContext.getString(R.string.presets_fill_area), Modifier.weight(1f))
+                                    Chevron()
+                                }
+                                SeedlessRow(
+                                    modifier = Modifier.padding(vertical = 3.dp),
+                                    external = info(uiContext.getString(R.string.common_vertical_alignment), uiContext.getString(R.string.presets_where_the_space_left_over_goes_on_each_panel)),
+                                    onClick = { page = Page.ALIGN },
+                                ) {
+                                    RowLabel(uiContext.getString(R.string.common_vertical_alignment), Modifier.weight(1f))
+                                    Chevron()
+                                }
+                                SeedlessRow(onClick = { page = Page.HORIZONTAL }) {
+                                    RowLabel(uiContext.getString(R.string.horizontal_alignment), Modifier.weight(1f))
+                                    Chevron()
+                                }
                             }
                         }
-                        Page.FILL -> {
-                            if (!fillEnabled) {
-                                SeedlessSectionLabel(uiContext.getString(R.string.presets_filling_needs_keep_ratio_or_integer_scale_on))
+                        Page.LAYOUTS -> layouts?.let { choices ->
+                            val def = com.seedlessds.app.layouteditor.domain.model.layout.LayoutConfiguration.DEFAULT_ID
+                            if (!inGame && layoutGameKey != null) LayoutChoice(uiContext.getString(R.string.layout_profile_inherit),
+                                !presetOn && choices.selected == null && choices.ownTemplate == null) { choose { store.select(layoutGameKey, null, dual) } }
+                            LayoutChoice(uiContext.getString(R.string.layout_profile_system), !presetOn && choices.template == null && choices.effective == null && (inGame || choices.selected == def || layoutGameKey == null)) { choose { store.select(layoutGameKey, def, dual) } }
+                            if (inGame) LayoutChoice(uiContext.getString(R.string.pause_create_layout), false) {
+                                editing = LayoutConfiguration.newCustom()
                             }
-                            SeedlessSectionLabel(uiContext.getString(R.string.common_this_device))
+                            for (layout in choices.layouts) {
+                                LayoutChoice(layout.name.orEmpty(), !presetOn && choices.effective?.id == layout.id,
+                                    edit = { editing = layout }, remove = { pending = layout }) {
+                                    choose { store.select(layoutGameKey, layout.id, dual) }
+                                }
+                            }
+                        } ?: Unit
+                        Page.FILL -> {
+                            SeedlessSectionLabel(uiContext.getString(if (dual) R.string.common_this_device else R.string.common_top_screen))
                             SeedlessToggleRow(
                                 label = uiContext.getString(R.string.common_fill_width),
-                                checked = settings.dsIntFillW,
-                                enabled = fillEnabled,
-                                onToggle = { onChange(settings.copy(dsIntFillW = it)) },
+                                checked = if (dual) settings.dsIntFillW else settings.singleFillW,
+                                onToggle = { onChange(if (dual) settings.copy(dsIntFillW = it) else settings.copy(singleFillW = it)) },
                             )
                             SeedlessToggleRow(
                                 label = uiContext.getString(R.string.common_fill_height),
-                                checked = settings.dsIntFillH,
-                                enabled = fillEnabled,
-                                onToggle = { onChange(settings.copy(dsIntFillH = it)) },
+                                checked = if (dual) settings.dsIntFillH else settings.singleFillH,
+                                onToggle = { onChange(if (dual) settings.copy(dsIntFillH = it) else settings.copy(singleFillH = it)) },
                             )
                             Spacer(Modifier.height(10.dp))
-                            SeedlessSectionLabel(uiContext.getString(R.string.common_external_display))
+                            SeedlessSectionLabel(uiContext.getString(if (dual) R.string.common_external_display else R.string.common_bottom_screen))
                             SeedlessToggleRow(
                                 label = uiContext.getString(R.string.common_fill_width),
-                                checked = settings.dsExtFillW,
-                                enabled = fillEnabled,
-                                onToggle = { onChange(settings.copy(dsExtFillW = it)) },
+                                checked = if (dual) settings.dsExtFillW else settings.singleBottomFillW,
+                                onToggle = { onChange(if (dual) settings.copy(dsExtFillW = it) else settings.copy(singleBottomFillW = it)) },
                             )
                             SeedlessToggleRow(
                                 label = uiContext.getString(R.string.common_fill_height),
-                                checked = settings.dsExtFillH,
-                                enabled = fillEnabled,
-                                onToggle = { onChange(settings.copy(dsExtFillH = it)) },
+                                checked = if (dual) settings.dsExtFillH else settings.singleBottomFillH,
+                                onToggle = { onChange(if (dual) settings.copy(dsExtFillH = it) else settings.copy(singleBottomFillH = it)) },
                             )
                         }
                         Page.ALIGN -> {
-                            SeedlessSectionLabel(uiContext.getString(R.string.common_this_device))
-                            AlignRows(settings.dsIntAlign, alignEnabled) {
-                                onChange(settings.copy(dsIntAlign = it))
+                            SeedlessSectionLabel(uiContext.getString(if (dual) R.string.common_this_device else R.string.common_top_screen))
+                            AlignRows(if (dual) settings.dsIntAlign else settings.singleAlign) {
+                                onChange(if (dual) settings.copy(dsIntAlign = it) else settings.copy(singleAlign = it))
                             }
                             Spacer(Modifier.height(10.dp))
-                            SeedlessSectionLabel(uiContext.getString(R.string.common_external_display))
-                            AlignRows(settings.dsExtAlign, alignEnabled) {
-                                onChange(settings.copy(dsExtAlign = it))
+                            SeedlessSectionLabel(uiContext.getString(if (dual) R.string.common_external_display else R.string.common_bottom_screen))
+                            AlignRows(if (dual) settings.dsExtAlign else settings.singleBottomAlign) {
+                                onChange(if (dual) settings.copy(dsExtAlign = it) else settings.copy(singleBottomAlign = it))
+                            }
+                        }
+                        Page.HORIZONTAL -> {
+                            SeedlessSectionLabel(uiContext.getString(if (dual) R.string.common_this_device else R.string.common_top_screen))
+                            AlignRows(if (dual) settings.dsIntHorizontal else settings.singleHorizontal, horizontal = true) {
+                                onChange(if (dual) settings.copy(dsIntHorizontal = it) else settings.copy(singleHorizontal = it))
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            SeedlessSectionLabel(uiContext.getString(if (dual) R.string.common_external_display else R.string.common_bottom_screen))
+                            AlignRows(if (dual) settings.dsExtHorizontal else settings.singleBottomHorizontal, horizontal = true) {
+                                onChange(if (dual) settings.copy(dsExtHorizontal = it) else settings.copy(singleBottomHorizontal = it))
                             }
                         }
                     }
                     Spacer(Modifier.height(24.dp))
                 }
             }
+            }
         }
     }
 }
 
-private enum class Page { MAIN, FILL, ALIGN }
+private enum class Page { MAIN, FILL, ALIGN, HORIZONTAL, LAYOUTS }
 
-private fun presetDescriptions(uiContext: android.content.Context) = listOf(
-    uiContext.getString(R.string.presets_the_screen_settings_apply_exactly_as),
-    uiContext.getString(R.string.presets_top_screen_on_the_device_bottom_screen_on_the),
-    uiContext.getString(R.string.presets_bottom_screen_on_the_device_top_screen_on_the),
-    uiContext.getString(R.string.presets_automatic_description),
-)
+@Composable
+private fun LayoutChoice(label: String, selected: Boolean, edit: (() -> Unit)? = null, remove: (() -> Unit)? = null, choose: () -> Unit) {
+    SeedlessRow(modifier = Modifier.padding(vertical = 3.dp), onClick = choose) {
+        RowLabel(label, Modifier.weight(1f))
+        if (selected) Icon(Icons.Rounded.Check, null, tint = seedless.green, modifier = Modifier.size(20.dp))
+        if (edit != null && remove != null) {
+            var open by remember { mutableStateOf(false) }
+            Box {
+                androidx.compose.material3.IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.MoreVert, androidx.compose.ui.res.stringResource(R.string.layout_profile_options), tint = seedless.text)
+                }
+                androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    for ((labelId, action) in listOf(R.string.layout_profile_edit to edit, R.string.layout_profile_delete to remove)) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(labelId)) },
+                            onClick = { open = false; action() })
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun info(title: String, description: String): @Composable () -> Unit =
     run {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
-    { ExternalSettingInfo(title = title, description = description, crumb = uiContext.getString(R.string.common_dual_screen_presets)) }
+    { ExternalSettingInfo(title = title, description = description, crumb = uiContext.getString(R.string.screen_presets_name)) }
 }
 
 @Composable
@@ -218,16 +368,16 @@ private fun RowLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AlignRows(selected: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
+private fun AlignRows(selected: Int, horizontal: Boolean = false, onSelect: (Int) -> Unit) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
-    DualScreenPresets.alignLabels(uiContext).forEachIndexed { i, label ->
+    val labels = if (horizontal) listOf(uiContext.getString(R.string.common_left), uiContext.getString(R.string.presets_centre), uiContext.getString(R.string.common_right)) else DualScreenPresets.alignLabels(uiContext)
+    labels.forEachIndexed { i, label ->
         SeedlessRow(
             modifier = Modifier.padding(vertical = 3.dp),
-            enabled = enabled,
             onClick = { onSelect(i) },
         ) {
             RowLabel(label, Modifier.weight(1f))
-            if (i == selected) {
+            if (i == (if (selected < 0) 1 else selected)) {
                 Icon(Icons.Rounded.Check, null, tint = seedless.green, modifier = Modifier.size(20.dp))
             }
         }

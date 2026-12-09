@@ -1,0 +1,16 @@
+<resources>
+  <color name="layout_editor_wm_colorPrimary">#e8392c</color>
+  <color name="layout_editor_wm_colorPrimaryDark">#f4f3f0</color>
+  <color name="layout_editor_wm_colorAccent">@color/layout_editor_wm_melonMain</color>
+  <color name="layout_editor_wm_colorOnPrimary">#fff</color>
+  <color name="layout_editor_wm_colorOnSecondary">#fff</color>
+  <color name="layout_editor_wm_colorSurface">#ffffff</color>
+  <color name="layout_editor_wm_colorBackground">#f4f3f0</color>
+  <color name="layout_editor_wm_textColorPrimary">#1b1a1f</color>
+  <color name="layout_editor_wm_textColorSecondary">#5b5962</color>
+  <color name="layout_editor_switch_thumb">#ececec</color>
+  <color name="layout_editor_wm_divider">#e3e1db</color>
+  <color name="layout_editor_wm_melonMain">#4f8a2f</color>
+  <color name="layout_editor_wm_watermelonSurface3">#e3e1db</color>
+  <bool name="layout_editor_light_navigation">true</bool>
+</resources>

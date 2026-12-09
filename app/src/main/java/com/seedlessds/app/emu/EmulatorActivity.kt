@@ -1,5 +1,8 @@
 package com.seedlessds.app.emu
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.seedlessds.app.R as AppR
 import com.seedlessds.core.SeedlessCore
 
@@ -68,9 +71,7 @@ open class EmulatorActivity : ComponentActivity() {
     private var closed = false
     @Volatile private var romKey: String = "game.nds"
     private var firmwareBoot = false
-    private var extDisplay: ExternalDisplayManager? = null
-    private val externalInfo by lazy { ExternalInfoController(this) }
-    private var externalInfoActive: Boolean? = null
+    private var extDisplay by mutableStateOf<ExternalDisplayManager?>(null)
     private val extTapState = androidx.compose.runtime.mutableIntStateOf(0)
     @Volatile private var menuOpen = false
     @Volatile private var appForeground = false
@@ -78,13 +79,11 @@ open class EmulatorActivity : ComponentActivity() {
     private var sessionStart = 0L
     @Volatile private var bootHold = true
     @Volatile private var booting = true
-    private val bootingState = androidx.compose.runtime.mutableStateOf(true)
-    private var bootTitle = ""
     private var multiplayerInterruptionShown = false
 
     private fun refreshExternalMode() {
         if (isClosing) return
-        setExternalInfoMode(if (appForeground) (menuOpen && !MultiplayerSession.active) || booting else null)
+        if (appForeground && SettingsRepo.current.extDisplayType != 0) extDisplay?.start() else extDisplay?.stop()
     }
 
     internal fun refreshPauseState() {
@@ -286,6 +285,21 @@ open class EmulatorActivity : ComponentActivity() {
 
         glView = DsGlView(this, SettingsRepo.current.lowLatency && !MultiplayerSession.active)
 
+        extDisplay = ExternalDisplayManager(this, glView.lowLatency, phantom?.primary == false).also {
+            it.touchSink = { active, packed -> glView.pushTouch(active, packed) }
+            it.onTap = { runOnUiThread { extTapState.intValue++ } }
+        }
+        refreshExternalMode()
+        val initialProfile = try {
+            com.seedlessds.app.layouteditor.LayoutProfiles(this).selection(gameBase, extDisplay?.isConnected == true)
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (_: Exception) {
+            android.widget.Toast.makeText(this, AppR.string.layout_profile_storage_error, android.widget.Toast.LENGTH_SHORT).show()
+            null
+        }
+        if (isFinishing || isDestroyed || isClosing) return
+        setProfileOrientation(initialProfile?.effective?.orientation ?:
+            com.seedlessds.app.layouteditor.domain.model.layout.LayoutConfiguration.LayoutOrientation.FOLLOW_SYSTEM)
         microphone.attachGame()
         RuntimeControl.attach(this)
 
@@ -297,15 +311,13 @@ open class EmulatorActivity : ComponentActivity() {
                     onEnableMicrophone = microphone::requestFromSettings,
                     initialSettings = SettingsRepo.global,
                     initialPerGame = SettingsRepo.current,
+                    initialProfile = initialProfile,
                     gameTitle = gameBase,
                     gameIcon = gameIcon,
                     gameCoverUrl = coverUrl.value,
                     gamePlatformLabel = if (displayName.endsWith(".dsi", true)) getString(AppR.string.common_dsiware) else getString(AppR.string.boot_nintendo_ds_2),
                     onLoadingChange = { busy ->
                         booting = busy
-                        bootingState.value = busy
-                        bootTitle = gameBase
-                        refreshExternalMode()
                     },
                     stateInfo = stateInfo,
                     onSaveState = { slot ->
@@ -346,17 +358,17 @@ open class EmulatorActivity : ComponentActivity() {
                     onExit = { finish() },
                     onApplySettings = { s ->
                         SettingsRepo.saveGlobal(this, s, SettingsRepo.hasPerGame(this, gameBase))
-                        SettingsRepo.applyToCore(); glView.applyDisplaySettings(); extDisplay?.applyDisplaySettings()
+                        SettingsRepo.applyToCore(); glView.applyDisplaySettings(); refreshExternalMode(); extDisplay?.applyDisplaySettings()
                         applyOrientation(); startCpuLoad(); startRumblePoll()
                     },
                     onApplyPerGame = { s ->
                         SettingsRepo.savePerGame(this, gameBase, s)
-                        SettingsRepo.applyToCore(); glView.applyDisplaySettings(); extDisplay?.applyDisplaySettings()
+                        SettingsRepo.applyToCore(); glView.applyDisplaySettings(); refreshExternalMode(); extDisplay?.applyDisplaySettings()
                         applyOrientation(); startCpuLoad(); startRumblePoll()
                     },
                     onClearPerGame = {
                         SettingsRepo.clearPerGame(this, gameBase)
-                        SettingsRepo.applyToCore(); glView.applyDisplaySettings(); extDisplay?.applyDisplaySettings()
+                        SettingsRepo.applyToCore(); glView.applyDisplaySettings(); refreshExternalMode(); extDisplay?.applyDisplaySettings()
                         applyOrientation(); startCpuLoad(); startRumblePoll()
                     },
                     onMenuVisibilityChange = { open ->
@@ -366,6 +378,8 @@ open class EmulatorActivity : ComponentActivity() {
                         refreshExternalMode()
                         refreshPauseState()
                     },
+                    onPauseShadeChange = { extDisplay?.setPauseShade(it) },
+                    profileControlsHost = { extDisplay?.controlsHost },
                     hasExternal = { extDisplay?.isConnected == true },
                     onApplyExternal = { extDisplay?.applyDisplaySettings() },
                     extTapCount = extTapState.intValue,
@@ -384,13 +398,10 @@ open class EmulatorActivity : ComponentActivity() {
                 romUri != null -> ra.loadGameUri(romUri, raGeneration)
             }
         }
-        if (SettingsRepo.current.extDisplayType != 0) {
-            extDisplay = ExternalDisplayManager(this, glView.lowLatency, phantom?.primary == false).also {
-                it.touchSink = { active, packed -> glView.pushTouch(active, packed) }
-                it.onTap = { runOnUiThread { extTapState.intValue++ } }
-                if (externalInfoActive == false) it.start()
-            }
-        }
+    }
+
+    internal fun editorFrame(ready: (EditorLcdFrame?) -> Unit) {
+        if (menuOpen && !booting && !isClosing && inited && ::glView.isInitialized) glView.captureEditorFrame(ready) else ready(null)
     }
 
     private fun enterImmersive() {
@@ -406,17 +417,20 @@ open class EmulatorActivity : ComponentActivity() {
         if (hasFocus && !isFrontendEntry) enterImmersive()
     }
 
+    private var profileOrientation = com.seedlessds.app.layouteditor.domain.model.layout.LayoutConfiguration.LayoutOrientation.FOLLOW_SYSTEM
+
+    internal fun setProfileOrientation(value: com.seedlessds.app.layouteditor.domain.model.layout.LayoutConfiguration.LayoutOrientation) {
+        if (profileOrientation == value) return
+        profileOrientation = value
+        applyOrientation()
+    }
+
     private fun applyOrientation() {
-        val c = SettingsRepo.current
-        requestedOrientation = if (c.screenLayout == 2)
-            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        else when (c.rotationMode) {
-            1 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            2 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-            3 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            4 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
-            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR
-        }
+        requestedOrientation = if (profileOrientation == com.seedlessds.app.layouteditor.domain.model.layout.LayoutConfiguration.LayoutOrientation.LANDSCAPE)
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else if (profileOrientation == com.seedlessds.app.layouteditor.domain.model.layout.LayoutConfiguration.LayoutOrientation.PORTRAIT)
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR
     }
 
     private fun acquireMultiplayerWifiLock(): WifiManager.WifiLock? {
@@ -566,6 +580,7 @@ open class EmulatorActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) capture(event.keyCode)
             return true
         }
+        if (menuOpen && event.action == KeyEvent.ACTION_DOWN && MenuKeyRouter.dispatch(event.keyCode)) return true
         if (!menuOpen && (KeyMap.dsForKey(event.keyCode) >= 0 || KeyMap.specialForKey(event.keyCode) != 0)) {
             return when (event.action) {
                 KeyEvent.ACTION_DOWN -> onKeyDown(event.keyCode, event)
@@ -624,27 +639,6 @@ open class EmulatorActivity : ComponentActivity() {
             return true
         }
         return super.onGenericMotionEvent(event)
-    }
-
-    private fun setExternalInfoMode(active: Boolean?) {
-        if (externalInfoActive == active) return
-        externalInfoActive = active
-        extDisplay?.stop()
-        externalInfo.detach()
-        if (active == true) {
-            externalInfo.attach()
-            externalInfo.setContent {
-                if (bootingState.value) {
-                    ExternalLoadingInfo(bootTitle)
-                } else {
-                    val block = ExternalInfoBus.content.value
-                    if (block != null) block() else ExternalIdleInfo()
-                }
-            }
-        } else if (active == false) {
-            ExternalInfoBus.clear()
-            extDisplay?.start()
-        }
     }
 
     override fun onPause() {
@@ -779,7 +773,6 @@ open class EmulatorActivity : ComponentActivity() {
         microphone.detachGame()
         val completion = kotlinx.coroutines.CompletableDeferred<Unit>()
         pendingClose = completion
-        setExternalInfoMode(null)
         ExternalInfoBus.clear()
         commitPlayTime()
         val rumble = rumbleThread

@@ -1,0 +1,22 @@
+<resources>
+  <string name="layout_profile_action_layouts_new">New layout</string>
+  <string name="layout_profile_delete">Delete</string>
+  <string name="layout_profile_edit">Edit</string>
+  <string name="layout_profile_layouts">Layouts</string>
+  <string name="layout_profile_named_layout_deleted">Layout \"%1$s\" deleted</string>
+  <string name="layout_profile_navigate_back">Back</string>
+  <string name="layout_profile_options">Options</string>
+  <string name="layout_profile_pause_hint_accept">Accept</string>
+  <string name="layout_profile_pause_hint_back">Back</string>
+  <string name="layout_profile_pause_hint_navigate">Navigate</string>
+  <string name="layout_profile_undo">Undo</string>
+  <string name="layout_profile_system">Default</string>
+  <string name="layout_profile_inherit">Use global layout</string>
+  <string name="layout_profile_selection">Select or edit a screen layout</string>
+  <string name="layout_profile_storage_error">Could not read or save the layout. Your previous settings have been kept.</string>
+  <string name="layout_profile_import">Import layouts</string>
+  <string name="layout_profile_export">Export layouts</string>
+  <string name="layout_profile_transfer_complete">Layouts transferred</string>
+  <string name="layout_editor_pixel_count">%1$d</string>
+  <string name="pause_create_layout">Create layout</string>
+</resources>

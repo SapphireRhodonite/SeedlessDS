@@ -371,7 +371,6 @@
     <string name="settings_confirm_state_load">"确认读取存档"</string>
     <string name="settings_confirm_state_overwrite">"确认覆盖存档"</string>
     <string name="settings_confirmations">"确认提示"</string>
-    <string name="settings_control_opacity">"控件不透明度"</string>
     <string name="settings_controller">"控制器"</string>
     <string name="settings_covers_will_be_downloaded_again_the_next_time">"下次浏览游戏库时将重新下载封面。"</string>
     <string name="settings_creates_an_automatic_savestate_periodically">"定期或在暂停时自动创建存档。"</string>
@@ -428,9 +427,6 @@
     <string name="settings_frameskip_fast_forward_3d_render_fps">"跳帧、快进、3D 渲染、帧率"</string>
     <string name="settings_frameskip_value">"跳帧数值"</string>
     <string name="settings_fullscreen">"全屏"</string>
-    <string name="settings_function_of_the_1st_extra_on_screen_button">"第 1 个额外屏幕按钮的功能。"</string>
-    <string name="settings_function_of_the_2nd_extra_on_screen_button">"第 2 个额外屏幕按钮的功能。"</string>
-    <string name="settings_function_of_the_3rd_extra_on_screen_button">"第 3 个额外屏幕按钮的功能。"</string>
     <string name="settings_function_of_the_right_analog_stick">"右摇杆的功能。"</string>
     <string name="settings_gba_cartridge">"GBA 卡带"</string>
     <string name="settings_global">"全局"</string>
@@ -439,8 +435,8 @@
     <string name="settings_hardcore">"%1$s 硬核"</string>
     <string name="settings_hardware">"硬件"</string>
     <string name="settings_hidden">"已隐藏"</string>
-    <string name="settings_hide_already_mapped_buttons">"隐藏已映射的按键"</string>
-    <string name="settings_hide_when_a_gamepad_is_connected">"手柄连接时隐藏"</string>
+    <string name="settings_hide_already_mapped_buttons">连接手柄时隐藏已映射的按钮和操作</string>
+    <string name="settings_hide_when_a_gamepad_is_connected">连接手柄时隐藏所有按钮</string>
     <string name="settings_hides_the_on_screen_buttons_when_a_controller">"检测到控制器（或内置掌机按键）时隐藏屏幕虚拟按键。你仍可在暂停菜单中重新显示它们。"</string>
     <string name="settings_high">"高"</string>
     <string name="settings_how_many_frames_to_skip_manual_mode_only">"要跳过的帧数（仅手动模式）。"</string>
@@ -470,7 +466,7 @@
     <string name="settings_landscape_x_1">"横屏 x:1"</string>
     <string name="settings_lavender">"薰衣草紫"</string>
     <string name="settings_layout">"布局"</string>
-    <string name="settings_layout_filter_rotation_external_display">"布局、滤镜、旋转、外接显示器"</string>
+    <string name="settings_layout_filter_rotation_external_display">"布局、屏幕预设、滤镜与输出"</string>
     <string name="settings_let_this_screen_span_the_device_s_width_even">"即使比例不匹配，也让此屏幕铺满设备宽度。"</string>
     <string name="settings_let_this_screen_span_the_external_display_s">"让此屏幕铺满外接显示器的宽度。"</string>
     <string name="settings_lets_you_re_unlock_achievements_you_already">"允许你重新解锁已获得的成就。"</string>
@@ -522,7 +518,6 @@
     <string name="settings_orientation_of_the_device_screen">"设备屏幕的方向。"</string>
     <string name="settings_outline">"描边"</string>
     <string name="settings_overall_emulator_volume">"模拟器整体音量。"</string>
-    <string name="settings_overlay">"叠加层"</string>
     <string name="settings_overlays_your_current_retroachievements_rich">"在游戏画面上叠加显示你当前的 RetroAchievements Rich Presence 文本（即 RA 上报的活动状态）。"</string>
     <string name="settings_pad_style">"方向键样式"</string>
     <string name="settings_password">"密码"</string>
@@ -542,7 +537,7 @@
     <string name="settings_rate_of_the_turbo_rapid_fire">"设置连发速度。"</string>
     <string name="settings_raw_sav_format">"原始 .sav 格式"</string>
     <string name="settings_reduces_the_memory_the_interface_uses">"降低界面占用的内存。"</string>
-    <string name="settings_removes_from_the_touch_pad_the_buttons_you">"从触控面板中移除已分配给物理控制器的按键。"</string>
+    <string name="settings_removes_from_the_touch_pad_the_buttons_you">保留未映射的触控和菜单。</string>
     <string name="settings_removes_the_black_outline_the_ds_draws_around">"移除 DS 在多边形周围绘制的黑色描边。"</string>
     <string name="settings_removes_the_dark_background_of_the_fps_counter">"移除帧率计数器的深色背景。"</string>
     <string name="settings_renders_3d_above_native_sharper_but_heavier_applies_when_you_open_the_next">"以高于原生的分辨率渲染 3D，画面更清晰，但性能开销更大。下次打开游戏时生效。"</string>
@@ -579,15 +574,12 @@
     <string name="settings_settings_per_game_2">"设置 · 单游戏"</string>
     <string name="settings_show_3d_resolution">"显示 3D 分辨率"</string>
     <string name="settings_show_fps">"显示帧率"</string>
-    <string name="settings_show_hide_buttons">"显示/隐藏按键"</string>
     <string name="settings_show_only_one_of_the_ds_screens_touch_works">"仅显示 DS 的一块屏幕（当为下屏时触控可用）。"</string>
     <string name="settings_show_rich_presence_on_screen">"在屏幕上显示 Rich Presence"</string>
-    <string name="settings_show_start_select">"显示 Start / Select"</string>
     <string name="settings_shows_an_alert_when_you_earn_an_achievement">"获得成就时显示提醒。"</string>
     <string name="settings_shows_an_icon_when_the_game_is_sped_up">"游戏加速时显示图标。"</string>
     <string name="settings_shows_the_3d_resolution_in_use_and_the_configured_one_next_to_the_fps_count">"在帧率计数器旁显示当前使用的 3D 分辨率和设定值。"</string>
     <string name="settings_shows_the_speed_counter_on_screen">"在屏幕上显示速度计数器。"</string>
-    <string name="settings_shows_the_start_and_select_buttons_on_screen">"在屏幕上显示 Start 和 Select 按键。"</string>
     <string name="settings_sign_in">"登录"</string>
     <string name="settings_sign_out">"退出登录"</string>
     <string name="settings_single_screen">"单屏"</string>
@@ -599,10 +591,6 @@
     <string name="settings_sound">"声音"</string>
     <string name="settings_sound_enabled">"已启用声音"</string>
     <string name="settings_sound_on_unlock">"解锁时播放声音"</string>
-    <string name="settings_special_button_i">"特殊按钮 I"</string>
-    <string name="settings_special_button_ii">"特殊按钮 II"</string>
-    <string name="settings_special_button_iii">"特殊按钮 III"</string>
-    <string name="settings_special_buttons">"特殊按钮"</string>
     <string name="settings_spectator_mode">"观战模式"</string>
     <string name="settings_speed_1_fast">"速度 1（快）"</string>
     <string name="settings_speed_2">"速度 2"</string>
@@ -628,7 +616,6 @@
     <string name="settings_toolbox">"工具箱"</string>
     <string name="settings_top_only">"仅上屏"</string>
     <string name="settings_tracks_achievements_without_sending_unlocks">"追踪成就，但不向服务器发送解锁记录。"</string>
-    <string name="settings_transparency_of_the_buttons_at_0_they_re">"按键的透明度。为 0 时按键不可见但仍可使用。"</string>
     <string name="settings_trims_the_rom_s_padding_to_save_space">"裁剪 ROM 的填充部分以节省空间。"</string>
     <string name="settings_tufts_blue">"塔夫茨蓝"</string>
     <string name="settings_turns_on_off_with_a_tap_instead_of_holding">"点按即可开关，无需长按。"</string>
@@ -649,7 +636,7 @@
     <string name="settings_video">"视频"</string>
     <string name="settings_view_controller_mapping">"查看控制器映射"</string>
     <string name="settings_viridian">"青翠绿"</string>
-    <string name="settings_virtual_pad_opacity_special_buttons">"虚拟摇杆、不透明度、特殊按钮"</string>
+    <string name="settings_virtual_pad_opacity_special_buttons">触摸行为和手柄连接时的可见性</string>
     <string name="settings_volume">"音量"</string>
     <string name="settings_volume_latency_microphone">"音量、延迟、麦克风"</string>
     <string name="settings_what_to_do_with_a_connected_external_monitor_tv">"设置连接外接显示器或电视时的显示方式。"</string>
@@ -726,4 +713,6 @@
     <string name="mp_try_warning">这个组合可能无法联机。请查看游戏说明书，确认是否兼容。</string>
     <string name="mp_try_game">尝试游戏</string>
     <string name="mp_revision">修订版 %1$d</string>
+    <string name="layout_touch_hybrid">触屏优先混合布局</string>
+    <string name="layout_vertical_gap">垂直布局（24 dp 间距）</string>
 </resources>

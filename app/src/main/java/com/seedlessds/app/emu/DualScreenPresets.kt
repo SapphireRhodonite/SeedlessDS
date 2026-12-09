@@ -40,9 +40,9 @@ object DualScreenPresets {
     }
 
 
-    fun live(s: DsSettings): Boolean = s.dualScreenPreset != OFF && ExternalSurface.attached
+    fun live(s: DsSettings): Boolean = s.extDisplayType != 0 && s.dualScreenPreset != OFF && ExternalSurface.attached
 
-    fun singleScreen(s: DsSettings): Boolean = if (s.dualScreenPreset != OFF) live(s) else s.singleScreen
+    fun singleScreen(s: DsSettings): Boolean = live(s) || (ExternalSurface.attached && s.dualScreenPreset == OFF && s.singleScreen)
 
     fun configuredSingle(s: DsSettings): Boolean = s.dualScreenPreset != OFF || s.singleScreen
 
@@ -62,9 +62,16 @@ object DualScreenPresets {
     }
 
     fun externalScreen(s: DsSettings): Int {
-        val screen = if (s.dualScreenPreset == AUTOMATIC) {
+        val custom = ExternalLayout.profile
+        val screen = if (custom != null && ExternalSurface.attached) {
+            return if (custom.bottom) 1 else 0
+        } else if (s.dualScreenPreset == AUTOMATIC) {
             if (mainOnLowerPanel) 0 else 1
-        } else s.extDisplayScreen
+        } else when (s.dualScreenPreset) {
+            INTERNAL_TOP -> 1
+            INTERNAL_BOTTOM -> 0
+            else -> s.extDisplayScreen
+        }
         return (screen xor (if (s.swapScreens) 1 else 0)) and 1
     }
 
@@ -98,12 +105,25 @@ object DualScreenPresets {
     }
 
 
-    private fun ppi(own: FloatArray?, other: FloatArray?): Pair<Pair<Float, Float>, Pair<Float, Float>> {
+    internal fun ppi(own: FloatArray?, other: FloatArray?): Pair<Pair<Float, Float>, Pair<Float, Float>> {
         if (own == null || other == null || own.size < 5 || other.size < 5) return Pair(Pair(1f, 1f), Pair(1f, 1f))
         val realOk = own[2] > 0f && own[3] > 0f && other[2] > 0f && other[3] > 0f
         if (realOk) return Pair(Pair(own[2], own[3]), Pair(other[2], other[3]))
         if (own[4] > 0f && other[4] > 0f) return Pair(Pair(own[4], own[4]), Pair(other[4], other[4]))
         return Pair(Pair(1f, 1f), Pair(1f, 1f))
+    }
+
+    internal data class Extent(val w: Float, val h: Float) {
+        fun smaller(other: Extent): Extent {
+            val area = w * h
+            val peerArea = other.w * other.h
+            return if (area < peerArea || area == peerArea && w <= other.w) this else other
+        }
+
+        fun contained(width: Float, height: Float): Extent {
+            val scale = minOf(1f, width / w, height / h)
+            return Extent(w * scale, h * scale)
+        }
     }
 
     fun rect(
@@ -117,27 +137,24 @@ object DualScreenPresets {
         sameSize: Boolean = false,
         own: FloatArray? = null,
         other: FloatArray? = null,
+        horizontal: Int = 1,
     ): FloatArray {
         var (w, h) = fitted(viewW, viewH, keepRatio, integer)
 
         if (sameSize && other != null && other[0] > 0f && other[1] > 0f) {
             val (ow, oh) = fitted(other[0], other[1], keepRatio, integer)
             val (mine, theirs) = ppi(own, other)
-            val wMm = w / mine.first
-            val hMm = h / mine.second
-            val owMm = ow / theirs.first
-            val ohMm = oh / theirs.second
-            if (owMm * ohMm < wMm * hMm) {
-                w = owMm * mine.first
-                h = ohMm * mine.second
-            }
-            w = w.coerceAtMost(viewW)
-            h = h.coerceAtMost(viewH)
+            val target = Extent(w / mine.first, h / mine.second)
+                .smaller(Extent(ow / theirs.first, oh / theirs.second))
+                .contained(minOf(viewW / mine.first, other[0] / theirs.first),
+                    minOf(viewH / mine.second, other[1] / theirs.second))
+            w = target.w * mine.first
+            h = target.h * mine.second
         } else if (keepRatio || integer) {
             if (fillW) w = viewW
             if (fillH) h = viewH
         }
-        val x = (viewW - w) / 2f
+        val x = when (horizontal) { 0 -> 0f; 2 -> viewW - w; else -> (viewW - w) / 2f }
         val y = when (align) {
             ALIGN_TOP -> 0f
             ALIGN_BOTTOM -> viewH - h

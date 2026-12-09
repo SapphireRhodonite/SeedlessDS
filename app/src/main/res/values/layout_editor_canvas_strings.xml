@@ -1,0 +1,17 @@
+<resources>
+  <string name="layout_editor_delete">Delete</string>
+  <string name="layout_editor_close">Close</string>
+  <string name="layout_editor_add_component">Add component</string>
+  <string name="layout_editor_label_position">Position</string>
+  <string name="layout_editor_label_size">Size</string>
+  <string name="layout_editor_label_width">Width</string>
+  <string name="layout_editor_label_height">Height</string>
+  <string name="layout_editor_label_alpha">Alpha</string>
+  <string name="layout_editor_label_aspect_ratio">Aspect ratio:</string>
+  <string name="layout_editor_above_other_screen">Above other screen</string>
+  <string name="layout_editor_center_horizontal">Center horizontally</string>
+  <string name="layout_editor_center_vertical">Center vertically</string>
+  <string name="layout_editor_menu">Menu</string>
+  <string name="layout_editor_button_mode">Button mode</string>
+  <string name="layout_editor_input_slot2_analog">Slot-2 analog stick</string>
+</resources>

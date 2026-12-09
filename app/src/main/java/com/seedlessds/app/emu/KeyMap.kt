@@ -144,6 +144,23 @@ object KeyMap {
         return null
     }
 
+    data class Mapped(val buttons: Set<Int> = emptySet(), val actions: Set<Int> = emptySet())
+
+    fun mapped(): Mapped {
+        val pads = android.view.InputDevice.getDeviceIds().asList().mapNotNull { android.view.InputDevice.getDevice(it) }
+            .filter { it.supportsSource(android.view.InputDevice.SOURCE_GAMEPAD) ||
+                it.supportsSource(android.view.InputDevice.SOURCE_JOYSTICK) }
+        fun supported(map: Map<Int, Int>): Set<Int> {
+            val codes = map.keys.toIntArray()
+            if (codes.isEmpty()) return emptySet()
+            return pads.flatMap { pad ->
+                val present = pad.hasKeys(*codes)
+                codes.indices.mapNotNull { i -> if (present[i]) map[codes[i]] else null }
+            }.toSet()
+        }
+        return Mapped(supported(keyToDs), supported(keyToSpecial))
+    }
+
     fun hasGamepad(): Boolean {
         for (id in android.view.InputDevice.getDeviceIds()) {
             val dev = android.view.InputDevice.getDevice(id) ?: continue

@@ -1,0 +1,5 @@
+WatermelonDS layout editor
+
+The component canvas, component artwork, layout models and serializers, editor panels, layout list, default layout provider, dialog resources and interactions are adapted from WatermelonDS (melonDS Android), revision 09a70257a4617c47ae5a1326ebc27644ca6228b8. Upstream project: https://github.com/SapphireRhodonite/WatermelonDS . The authors and contributors retain their copyrights, including Rafael Caetano and the WatermelonDS contributors. The upstream project includes the GNU General Public License version 3. See GPL-3.0.txt.
+
+The editor is adapted to SeedlessDS's Android package, resource names, persistence and image loader. Material Components for Android's expand-more vector, copyright The Android Open Source Project, is provided under the Apache License, Version 2.0. See Apache-2.0.txt. The existing Manrope and Space Grotesk fonts retain their respective notices.

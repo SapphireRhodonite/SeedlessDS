@@ -1,0 +1,15 @@
+<resources>
+    <string name="screen_presets_settings">Screen presets</string>
+    <string name="screen_presets_name">Screen presets &amp; Layout</string>
+    <string name="screen_presets_description">Choose how the DS screens fit the available display area.</string>
+    <string name="output_mode_name">Second display</string>
+    <string name="output_mode_description">Use an independent panel or let Android mirror the main display.</string>
+    <string name="output_mode_seedless">SeedlessDS mode</string>
+    <string name="output_mode_mirror">Mirror</string>
+    <string name="saved_layout_disabled">Disabled</string>
+    <string name="shared_layouts_description">Create, edit and select saved layouts.</string>
+    <string name="order_internal_top">Internal top · External bottom</string>
+    <string name="order_internal_bottom">Internal bottom · External top</string>
+    <string name="horizontal_alignment">Horizontal alignment</string>
+    <string name="hold_mic">Microphone (hold)</string>
+</resources>

@@ -20,6 +20,8 @@ import javax.microedition.khronos.egl.EGLContext
 import javax.microedition.khronos.egl.EGLDisplay
 import javax.microedition.khronos.egl.EGLSurface
 
+internal data class EditorLcdFrame(val top: android.graphics.Bitmap, val bottom: android.graphics.Bitmap)
+
 internal data class SurfaceOverlayFrame(val bitmap: android.graphics.Bitmap, val left: Int, val top: Int)
 
 class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context) {
@@ -30,6 +32,18 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
     @Volatile internal var onLcdLayout: (() -> Unit)? = null
     val bottomScreenRect: FloatArray get() = renderer.bottomScreenRect
     val topScreenRect: FloatArray get() = renderer.topScreenRect
+
+    @Volatile private var layoutTemplate: Int? = null
+
+    @Volatile private var customLayout = false
+
+    internal fun setLayoutTemplate(value: Int?, custom: Boolean) {
+        if (layoutTemplate == value && customLayout == custom) return
+        customLayout = custom
+        layoutTemplate = value
+        stylusInput.cancel()
+        queueEvent { renderer.refreshGeometry() }
+    }
 
     @Volatile private var editingScreens = false
 
@@ -43,10 +57,44 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
     }
 
     internal fun supportsScreenGap(cfg: DsSettings): Boolean =
-        foldSeam == null && !DualScreenPresets.singleScreen(cfg) && !ExternalSurface.attached && cfg.screenLayout != 1 &&
+        (OptionalLayoutTemplate.from(cfg.singlePanelPreset) == null) &&
+        foldSeam == null && !DualScreenPresets.singleScreen(cfg) && !ExternalSurface.attached && (cfg.hasSinglePreset || cfg.screenLayout != 1) &&
             ControlLayout.topScale == 1f && ControlLayout.botScale == 1f &&
             ControlLayout.topOffX == 0f && ControlLayout.topOffY == 0f &&
             ControlLayout.botOffX == 0f && ControlLayout.botOffY == 0f
+
+    @Volatile private var editedDisplays: EditedDisplayPair? = null
+
+    internal fun setEditedDisplays(pair: EditedDisplayPair?) {
+        if (editedDisplays == pair) return
+        stylusInput.cancel()
+        editedDisplays = pair
+        ExternalLayout.profile = pair?.secondary
+        queueEvent { renderer.refreshGeometry() }
+    }
+
+    @Volatile internal var layerBackground: LayerBackground? = null
+    @Volatile private var requestedLayers: ProfileLayers? = null
+    @Volatile internal var activePanelTouch: com.seedlessds.app.layouteditor.domain.model.Rect? = null
+        private set
+    @Volatile internal var activeLayers: ProfileLayers? = null
+        private set
+
+    internal fun setProfileLayers(layers: ProfileLayers?) {
+        if (requestedLayers == layers) return
+        stylusInput.cancel()
+        requestedLayers = layers
+        queueEvent { renderer.refreshGeometry() }
+    }
+
+    @Volatile private var editedLcdPair: EditedLcdPair? = null
+
+    internal fun setEditedLcdPair(pair: EditedLcdPair?) {
+        if (pair == editedLcdPair) return
+        stylusInput.cancel()
+        editedLcdPair = pair
+        queueEvent { renderer.refreshGeometry() }
+    }
 
     @Volatile private var foldSeam: FoldSeam? = null
     internal fun setFoldSeam(seam: FoldSeam?) {
@@ -59,6 +107,14 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         stylusInput.cancel()
+    }
+
+    internal fun captureEditorFrame(ready: (EditorLcdFrame?) -> Unit) {
+        queueEvent {
+            val image = renderer.captureEditorFrame()
+            post { ready(image) }
+        }
+        thread.requestOverlayRedraw()
     }
 
     fun applyDisplaySettings() = queueEvent { renderer.reapplyDisplay() }
@@ -364,6 +420,9 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
         private var topPxW = 256; private var topPxH = 192
         private var geoVersion = -1
         private var geoExternal = false
+        private var layerOutput = ProfileLayerOutput()
+        private var direct: ProfileLayers.Direct? = null
+        private var sizeFilter = ProfileSizeFilter()
         private var displayKey = ""
         private var botPxW = 256; private var botPxH = 192
         var bottomScreenRect = floatArrayOf(0f, 0f, 0f, 0f)
@@ -409,6 +468,8 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
             performanceOverlay = null
             stopInternalOutput(false)
             if (android.opengl.EGL14.eglGetCurrentContext() != android.opengl.EGL14.EGL_NO_CONTEXT) {
+                layerOutput.release()
+                sizeFilter.release()
                 overlayRenderer?.release()
             }
             overlayRenderer = null
@@ -428,6 +489,10 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
                 }
             }
             overlayRenderer = null
+            layerOutput = ProfileLayerOutput()
+            sizeFilter = ProfileSizeFilter()
+            direct = null
+            activeLayers = null
             ringForget()
             displayKey = ""
             pageScaleShown = 0; dimsCache = null
@@ -467,6 +532,38 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
             GLES20.glDisable(GLES20.GL_BLEND)
         }
 
+        fun captureEditorFrame(): EditorLcdFrame? {
+            if (topTex == 0 || bottomTex == 0 || viewW == 0 || viewH == 0) return null
+            val (w, h) = srcDims()
+            val old = IntArray(1)
+            val target = IntArray(1)
+            GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, old, 0)
+            GLES20.glGenFramebuffers(1, target, 0)
+            if (target[0] == 0) return null
+            try {
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, target[0])
+                val bytes = ByteBuffer.allocateDirect(w * h * 4)
+                fun copy(texture: Int): android.graphics.Bitmap? {
+                    GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
+                        GLES20.GL_TEXTURE_2D, texture, 0)
+                    if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) != GLES20.GL_FRAMEBUFFER_COMPLETE) return null
+                    bytes.clear()
+                    GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, bytes)
+                    val pixels = IntArray(256 * 192)
+                    for (y in 0 until 192) for (x in 0 until 256) {
+                        val index = ((y * h / 192) * w + x * w / 256) * 4
+                        pixels[y * 256 + x] = android.graphics.Color.rgb(bytes.get(index).toInt() and 255,
+                            bytes.get(index + 1).toInt() and 255, bytes.get(index + 2).toInt() and 255)
+                    }
+                    return android.graphics.Bitmap.createBitmap(pixels, 256, 192, android.graphics.Bitmap.Config.ARGB_8888)
+                }
+                return EditorLcdFrame(copy(topTex) ?: return null, copy(bottomTex) ?: return null)
+            } finally {
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, old[0])
+                GLES20.glDeleteFramebuffers(1, target, 0)
+            }
+        }
+
         private fun createScreenTexture(id: Int) {
             val cfg = SettingsRepo.current
             val (sw, sh) = srcDims()
@@ -497,7 +594,7 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
             if (fxResult != 0) com.seedlessds.app.AppLog.w("reconDS", "fxLoad failed ($fxResult): $fxPath, using the default shader")
 
             val (sw, sh) = srcDims()
-            SeedlessCore.fxSetup(sw, sh, 0, 0, width, height)
+            SeedlessCore.fxSetup(sw, sh, direct?.x ?: 0, direct?.y ?: 0, activeLayers?.atlasWidth ?: width, activeLayers?.atlasHeight ?: height)
 
             SeedlessCore.applyConfig(SettingsRepo.current.pack())
         }
@@ -512,9 +609,7 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
         private fun fitAspect(maxW: Float, maxH: Float): Pair<Float, Float> {
             val a = 256f / 192f
             val (w, h) = if (maxW / maxH > a) Pair(maxH * a, maxH) else Pair(maxW, maxW / a)
-            if (!SettingsRepo.current.integerScale) return Pair(w, h)
-            val factor = kotlin.math.floor(w / 256f).coerceAtLeast(1f)
-            return Pair(256f * factor, 192f * factor)
+            return Pair(w, h)
         }
 
         private fun xform(r: FloatArray, w: Int, h: Int, sc: Float, offX: Float, offY: Float): FloatArray {
@@ -525,7 +620,7 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
         }
 
         private fun screenGap(cfg: DsSettings): Float =
-            if (!editingScreens && SettingsRepo.screenGapDp > 0 && supportsScreenGap(cfg))
+            if ((!customLayout || cfg.hasSinglePreset) && !editingScreens && SettingsRepo.screenGapDp > 0 && supportsScreenGap(cfg))
                 SettingsRepo.screenGapDp * resources.displayMetrics.density else 0f
 
         private fun rawRects(w: Int, h: Int, cfg: DsSettings): Pair<FloatArray, FloatArray?> {
@@ -543,6 +638,7 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
                         fillW = cfg.dsIntFillW,
                         fillH = cfg.dsIntFillH,
                         align = cfg.dsIntAlign,
+                        horizontal = cfg.dsIntHorizontal,
                         sameSize = cfg.dsSameSize,
                         own = DualScreenPresets.panelInternal,
                         other = DualScreenPresets.panelExternal,
@@ -553,9 +649,10 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
                 return floatArrayOf((w - sw) / 2f, (h - sh) / 2f, sw, sh) to null
             }
             val gap = screenGap(cfg)
+            if (cfg.hasSinglePreset && !ExternalSurface.attached) return singlePanelRects(w, h, cfg, gap)
             return when (cfg.screenLayout) {
                 2 -> {
-                    val space = gap.coerceAtMost((h - if (cfg.integerScale) 384f else 2f).coerceAtLeast(0f))
+                    val space = gap.coerceAtMost((h - 2f).coerceAtLeast(0f))
                     val (sw, sh) = fitAspect(w.toFloat(), (h - space) / 2f)
                     val x = (w - sw) / 2f
                     floatArrayOf(x, (h - space) / 2f - sh, sw, sh) to floatArrayOf(x, (h + space) / 2f, sw, sh)
@@ -576,7 +673,7 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
                     val halfW = w / 2f
                     val (baseW, baseH) = fitAspect(halfW, h.toFloat())
                     val originalSpace = halfW - baseW
-                    val extra = gap.coerceAtMost((w - originalSpace - if (cfg.integerScale) 512f else 2f).coerceAtLeast(0f))
+                    val extra = gap.coerceAtMost((w - originalSpace - 2f).coerceAtLeast(0f))
                     if (extra == 0f) {
                         val x = originalSpace / 2f
                         val y = (h - baseH) / 2f
@@ -597,45 +694,90 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
 
         private fun writeScreenGeometry(w: Int, h: Int) {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)
-            val cfg = SettingsRepo.current
+            val stored = SettingsRepo.current
+            val current = if (customLayout && !stored.hasSinglePreset && !ExternalSurface.attached) stored.forCustomLayout() else stored
+            val template = layoutTemplate
+            val cfg = if (template != null && OptionalLayoutTemplate.from(template) == null && !current.hasSinglePreset && !ExternalSurface.attached)
+                current.copy(singlePanelPreset = template) else current
             geoVersion = DualScreenPresets.version
             geoExternal = ExternalSurface.attached
             val geo = FloatArray(24)
             val seam = foldSeam?.takeIf { !geoExternal && it.end < (if (it.horizontal) h else w) }
-            val logicalPreset = !geoExternal && cfg.dualScreenPreset != DualScreenPresets.OFF &&
-                (seam != null || cfg.dualScreenPreset != DualScreenPresets.AUTOMATIC ||
-                    cfg.screenLayout == 0 || cfg.screenLayout == DualScreenPresets.LAYOUT_FULLSCREEN)
+            val optional = if (!geoExternal && seam == null)
+                OptionalLayoutTemplate.from(current.singlePanelPreset) else null
+            stylusInput.releaseOutside = optional != null
+            val singlePreset = !geoExternal && (cfg.hasSinglePreset || optional != null)
+            val logicalPreset = !geoExternal && !singlePreset && cfg.screenLayout == 0
+            val edited = editedLcdPair?.takeIf { it.width == w && it.height == h && !singlePreset && seam == null && !geoExternal && !DualScreenPresets.singleScreen(cfg) }
+            fun com.seedlessds.app.layouteditor.domain.model.Rect.pixels() =
+                floatArrayOf(x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat())
+            val previousLayers = activeLayers
+            val mainPanel = editedDisplays?.main?.takeIf { geoExternal && it.matches(w, h) }
+            val requested = if (geoExternal) mainPanel?.takeUnless { it.simple }?.layers else requestedLayers
+            val previousDirect = direct
+            val candidate = requested?.takeIf { !singlePreset && seam == null && (mainPanel != null || !DualScreenPresets.singleScreen(cfg)) &&
+                it.width == w && it.height == h }
+            if (candidate != null && candidate.backToFront.any {
+                    val tile = candidate.source(it)
+                    it.rect.width != tile.width || it.rect.height != tile.height
+                }) sizeFilter.select(cfg.displayFilter) else sizeFilter.release()
+            direct = if (!geoExternal && sizeFilter.available) candidate?.direct() else null
+            val layers = candidate?.takeIf { direct != null || layerOutput.prepare(it) }
+            activeLayers = layers
+            if (layers == null && previousLayers != null) layerOutput.release()
+            if (previousLayers !== layers || previousDirect != direct) {
+                val (sw, sh) = srcDims()
+                SeedlessCore.fxSetup(sw, sh, direct?.x ?: 0, direct?.y ?: 0, layers?.atlasWidth ?: w, layers?.atlasHeight ?: h)
+            }
+            activePanelTouch = mainPanel?.takeIf { it.simple && it.bottom }?.rect
             val (rawTop, rawBot) = when {
-                seam != null -> seam.lcdSlots(w, h, cfg)
-                logicalPreset -> FoldSeam.continuousSlots(w, h, resources.displayMetrics.density, screenGap(cfg), cfg)
+                mainPanel != null -> mainPanel.rect.pixels() to null
+                edited != null -> edited.top.pixels() to edited.bottom.pixels()
+                seam != null -> seam.singleSlots(w, h, cfg)
+                optional != null -> optional.rectangles(w, h, resources.displayMetrics.density, cfg)
+                logicalPreset -> FoldSeam.continuousSlots(w, h, resources.displayMetrics.density, screenGap(cfg), cfg.copy(integerScale = false, dsKeepRatio = false))
                 else -> rawRects(w, h, cfg)
             }
             val zero = floatArrayOf(0f, 0f, 0f, 0f)
             if (rawBot == null) {
-                val showingBottom = DualScreenPresets.singleBottom(cfg) != cfg.swapScreens
-                val r = if (showingBottom)
+                val showingBottom = mainPanel?.bottom ?: (DualScreenPresets.singleBottom(cfg) != cfg.swapScreens)
+                val slot = if (mainPanel != null || DualScreenPresets.live(cfg)) rawTop else if (showingBottom)
                     xform(rawTop, w, h, ControlLayout.botScale, ControlLayout.botOffX, ControlLayout.botOffY)
                 else
                     xform(rawTop, w, h, ControlLayout.topScale, ControlLayout.topOffX, ControlLayout.topOffY)
+                val r = if (mainPanel == null && !DualScreenPresets.live(cfg)) cfg.layoutSlotFit(geoExternal, bottom = showingBottom).fit(slot) else slot
                 System.arraycopy(quadNdc(w, h, r), 0, geo, if (showingBottom) 12 else 0, 12)
                 topPxW = r[2].toInt(); topPxH = r[3].toInt()
                 botPxW = topPxW; botPxH = topPxH
                 if (showingBottom) { bottomScreenRect = r; topScreenRect = zero }
                 else { topScreenRect = r; bottomScreenRect = zero }
             } else {
-                val firstSlot = if (seam != null) rawTop else xform(rawTop, w, h, ControlLayout.topScale, ControlLayout.topOffX, ControlLayout.topOffY)
-                val secondSlot = if (seam != null) rawBot else xform(rawBot, w, h, ControlLayout.botScale, ControlLayout.botOffX, ControlLayout.botOffY)
-                val swap = if (logicalPreset)
-                    (cfg.dualScreenPreset == DualScreenPresets.INTERNAL_BOTTOM) != cfg.swapScreens
+                val firstSlot = if (singlePreset || edited != null || seam != null) rawTop else xform(rawTop, w, h, ControlLayout.topScale, ControlLayout.topOffX, ControlLayout.topOffY)
+                val secondSlot = if (singlePreset || edited != null || seam != null) rawBot else xform(rawBot, w, h, ControlLayout.botScale, ControlLayout.botOffX, ControlLayout.botOffY)
+                val swap = if (optional != null || edited != null) cfg.swapScreens else if (logicalPreset)
+                    cfg.swapScreens
                 else cfg.swapScreens && seam?.horizontal != true
-                val topRect = if (swap) secondSlot else firstSlot
-                val botRect = if (swap) firstSlot else secondSlot
+                val fitSlots = edited == null && !singlePreset
+                val upper = if (fitSlots) cfg.layoutSlotFit(geoExternal, bottom = swap).fit(firstSlot) else firstSlot
+                val lower = if (fitSlots) cfg.layoutSlotFit(geoExternal, bottom = !swap).fit(secondSlot) else secondSlot
+                val topRect = if (swap) lower else upper
+                val botRect = if (swap) upper else lower
                 System.arraycopy(quadNdc(w, h, topRect), 0, geo, 0, 12)
                 System.arraycopy(quadNdc(w, h, botRect), 0, geo, 12, 12)
                 topPxW = topRect[2].toInt(); topPxH = topRect[3].toInt()
                 botPxW = botRect[2].toInt(); botPxH = botRect[3].toInt()
                 topScreenRect = topRect
                 bottomScreenRect = botRect
+            }
+            if (layers != null) {
+                val tw = layers.atlasWidth
+                val th = layers.atlasHeight
+                System.arraycopy(quadNdc(tw, th, layers.topTile.pixels()), 0, geo, 0, 12)
+                System.arraycopy(quadNdc(tw, th, layers.bottomTile.pixels()), 0, geo, 12, 12)
+                topPxW = layers.topTile.width; topPxH = layers.topTile.height
+                botPxW = layers.bottomTile.width; botPxH = layers.bottomTile.height
+                topScreenRect = layers.backToFront.lastOrNull { !it.bottom }?.rect?.pixels() ?: zero
+                bottomScreenRect = layers.backToFront.lastOrNull { it.bottom }?.rect?.pixels() ?: zero
             }
             onLcdLayout?.invoke()
             writeVbo(0, geo)
@@ -654,7 +796,7 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
             createScreenTexture(topTex); createScreenTexture(bottomTex)
             if (topTex2 != 0) { createScreenTexture(topTex2); createScreenTexture(bottomTex2) }
             val (sw, sh) = srcDims()
-            if (viewW != 0 && viewH != 0) SeedlessCore.fxSetup(sw, sh, 0, 0, viewW, viewH)
+            if (viewW != 0 && viewH != 0) SeedlessCore.fxSetup(sw, sh, direct?.x ?: 0, direct?.y ?: 0, activeLayers?.atlasWidth ?: viewW, activeLayers?.atlasHeight ?: viewH)
         }
 
         private fun uploadPage(pageIdx: Int, scale: Int) {
@@ -694,7 +836,7 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
         }
 
         private fun displayKeyOf(cfg: DsSettings): String = listOf(
-            viewW, viewH, cfg.displayFilter, cfg.hires3D, cfg.gl16bit, cfg.internalRes, cfg.integerScale, cfg.screenLayout,
+            viewW, viewH, cfg.singlePanelPreset, cfg.singleRatio, cfg.singleInteger, cfg.singleHorizontal, cfg.singleBottomHorizontal, cfg.dsIntHorizontal, cfg.dsExtHorizontal, cfg.singleFillW, cfg.singleFillH, cfg.singleAlign, cfg.singleBottomFillW, cfg.singleBottomFillH, cfg.singleBottomAlign, cfg.displayFilter, cfg.hires3D, cfg.gl16bit, cfg.internalRes, cfg.integerScale, cfg.screenLayout,
             SettingsRepo.screenGapDp, editingScreens, cfg.singleScreen, cfg.singleBottom, cfg.swapScreens, cfg.dualScreenPreset, cfg.dsKeepRatio, cfg.dsIntFillW,
             cfg.dsIntFillH, cfg.dsIntAlign, cfg.dsExtFillW, cfg.dsExtFillH, cfg.dsExtAlign, cfg.dsSameSize, cfg.extDisplayType, cfg.extDisplayScreen,
             ControlLayout.topScale, ControlLayout.topOffX, ControlLayout.topOffY,
@@ -720,7 +862,7 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
             val fxPath = PathCache.SYS_PREFIX + "shaders/${cfg.displayFilter}.dfx"
             val fxResult = SeedlessCore.fxLoad(fxPath, 0, 2208)
             if (fxResult != 0) com.seedlessds.app.AppLog.w("reconDS", "fxLoad failed ($fxResult): $fxPath, using the default shader")
-            SeedlessCore.fxSetup(sw, sh, 0, 0, viewW, viewH)
+            SeedlessCore.fxSetup(sw, sh, direct?.x ?: 0, direct?.y ?: 0, activeLayers?.atlasWidth ?: viewW, activeLayers?.atlasHeight ?: viewH)
             writeScreenGeometry(viewW, viewH)
         }
 
@@ -911,7 +1053,27 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
                 val page = com.seedlessds.app.SeedlessBridge.pageList()
                 if (page >= 0) { if (pageScaleShown == 0 || pageScaleShown == SettingsRepo.coreScale) copyPage(page) else uploadPage(page, pageScaleShown) }
             }
+            val layers = activeLayers
+            val placement = direct
+            if (layers != null && placement == null) layerOutput.bind()
             val outputToken = SeedlessCore.fxRender(topTex, bottomTex, 0, 6, 18, topPxW, topPxH, botPxW, botPxH, false)
+            if (placement != null) {
+                val (sw, sh) = srcDims()
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                for (layer in placement.copies) {
+                    val r = layer.rect
+                    GLES20.glViewport(r.x, viewH - r.bottom, r.width, r.height)
+                    sizeFilter.draw(layer, if (layer.bottom) bottomTex else topTex, sw, sh, vbo)
+                }
+                GLES20.glDisableVertexAttribArray(0)
+                GLES20.glUseProgram(0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+                GLES20.glViewport(0, 0, viewW, viewH)
+            } else if (layers != null) {
+                val (sw, sh) = srcDims()
+                layerOutput.present(layers, layerBackground, fboRet, vbo, sizeFilter = sizeFilter,
+                    top = topTex, bottom = bottomTex, sw = sw, sh = sh)
+            }
             val ringFrame = frame
             val publishBeforeWindow = outputPacing && fboRet != 0
             if (publishBeforeWindow) publishExternal(outputToken)

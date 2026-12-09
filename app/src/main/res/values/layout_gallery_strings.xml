@@ -1,0 +1,8 @@
+<resources>
+  <string name="layout_gallery_preview">Preview</string>
+  <string name="layout_gallery_action_backgrounds_new">New background</string>
+  <string name="layout_gallery_background_add_processing_failed">Failed to process the selected background image. Make sure it\'s not corrupted.</string>
+  <string name="layout_gallery_background_deleted">Background deleted</string>
+  <string name="layout_gallery_background_name">Background name</string>
+  <string name="layout_gallery_backgrounds">Backgrounds</string>
+</resources>

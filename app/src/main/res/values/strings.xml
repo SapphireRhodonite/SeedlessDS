@@ -468,7 +468,6 @@
     <string name="settings_confirm_state_load">"Confirm state load"</string>
     <string name="settings_confirm_state_overwrite">"Confirm state overwrite"</string>
     <string name="settings_confirmations">"Confirmations"</string>
-    <string name="settings_control_opacity">"Control opacity"</string>
     <string name="settings_controller">"Controller"</string>
     <string name="settings_covers_will_be_downloaded_again_the_next_time">"Covers will be downloaded again the next time you browse the library."</string>
     <string name="settings_creates_an_automatic_savestate_periodically">"Creates an automatic savestate periodically or on pause."</string>
@@ -525,9 +524,6 @@
     <string name="settings_frameskip_fast_forward_3d_render_fps">"Frameskip, fast-forward, 3D render, FPS"</string>
     <string name="settings_frameskip_value">"Frameskip value"</string>
     <string name="settings_fullscreen">"Fullscreen"</string>
-    <string name="settings_function_of_the_1st_extra_on_screen_button">"Function of the 1st extra on-screen button."</string>
-    <string name="settings_function_of_the_2nd_extra_on_screen_button">"Function of the 2nd extra on-screen button."</string>
-    <string name="settings_function_of_the_3rd_extra_on_screen_button">"Function of the 3rd extra on-screen button."</string>
     <string name="settings_function_of_the_right_analog_stick">"Function of the right analog stick."</string>
     <string name="settings_fxaa" translatable="false">"FXAA"</string>
     <string name="settings_fxaa_hq" translatable="false">"FXAA HQ"</string>
@@ -538,8 +534,8 @@
     <string name="settings_hardcore">"%1$s hardcore"</string>
     <string name="settings_hardware">"Hardware"</string>
     <string name="settings_hidden">"Hidden"</string>
-    <string name="settings_hide_already_mapped_buttons">"Hide already-mapped buttons"</string>
-    <string name="settings_hide_when_a_gamepad_is_connected">"Hide when a gamepad is connected"</string>
+    <string name="settings_hide_already_mapped_buttons">Hide already-mapped buttons and actions when a gamepad is connected</string>
+    <string name="settings_hide_when_a_gamepad_is_connected">Hide all when a gamepad is connected</string>
     <string name="settings_hides_the_on_screen_buttons_when_a_controller">"Hides the on-screen buttons when a controller (or built-in handheld buttons) is detected. You can still show them from the pause menu."</string>
     <string name="settings_high">"High"</string>
     <string name="settings_how_many_frames_to_skip_manual_mode_only">"How many frames to skip (Manual mode only)."</string>
@@ -570,7 +566,7 @@
     <string name="settings_landscape_x_1">"Landscape x:1"</string>
     <string name="settings_lavender">"Lavender"</string>
     <string name="settings_layout">"Layout"</string>
-    <string name="settings_layout_filter_rotation_external_display">"Layout, filter, rotation, external display"</string>
+    <string name="settings_layout_filter_rotation_external_display">"Layouts, screen presets, filter and output"</string>
     <string name="settings_lcd1x" translatable="false">"lcd1x"</string>
     <string name="settings_lcd1x_nds_color" translatable="false">"lcd1x+nds_color"</string>
     <string name="settings_let_this_screen_span_the_device_s_width_even">"Let this screen span the device\'s width even if the ratio says otherwise."</string>
@@ -624,7 +620,6 @@
     <string name="settings_orientation_of_the_device_screen">"Orientation of the device screen."</string>
     <string name="settings_outline">"Outline"</string>
     <string name="settings_overall_emulator_volume">"Overall emulator volume."</string>
-    <string name="settings_overlay">"Overlay"</string>
     <string name="settings_overlays_your_current_retroachievements_rich">"Overlays your current RetroAchievements Rich Presence text on top of the game (what RA reports as your activity)."</string>
     <string name="settings_pad_style">"Pad style"</string>
     <string name="settings_password">"Password"</string>
@@ -645,7 +640,7 @@
     <string name="settings_rate_of_the_turbo_rapid_fire">"Rate of the turbo / rapid-fire."</string>
     <string name="settings_raw_sav_format">"Raw .sav format"</string>
     <string name="settings_reduces_the_memory_the_interface_uses">"Reduces the memory the interface uses."</string>
-    <string name="settings_removes_from_the_touch_pad_the_buttons_you">"Removes from the touch pad the buttons you already assigned to your physical controller."</string>
+    <string name="settings_removes_from_the_touch_pad_the_buttons_you">Keep unmapped touch controls and the menu available.</string>
     <string name="settings_removes_the_black_outline_the_ds_draws_around">"Removes the black outline the DS draws around polygons."</string>
     <string name="settings_removes_the_dark_background_of_the_fps_counter">"Removes the dark background of the FPS counter."</string>
     <string name="settings_renders_3d_above_native_sharper_but_heavier_applies_when_you_open_the_next">"Renders 3D above native: sharper, but heavier. Applies when you open the next game."</string>
@@ -685,15 +680,12 @@
     <string name="settings_sharp_bilinear_nds_color" translatable="false">"sharp_bilinear+nds_color"</string>
     <string name="settings_show_3d_resolution">"Show 3D resolution"</string>
     <string name="settings_show_fps">"Show FPS"</string>
-    <string name="settings_show_hide_buttons">"Show/Hide buttons"</string>
     <string name="settings_show_only_one_of_the_ds_screens_touch_works">"Show only one of the DS screens (touch works when it\'s the bottom one)."</string>
     <string name="settings_show_rich_presence_on_screen">"Show Rich presence on screen"</string>
-    <string name="settings_show_start_select">"Show Start / Select"</string>
     <string name="settings_shows_an_alert_when_you_earn_an_achievement">"Shows an alert when you earn an achievement."</string>
     <string name="settings_shows_an_icon_when_the_game_is_sped_up">"Shows an icon when the game is sped up."</string>
     <string name="settings_shows_the_3d_resolution_in_use_and_the_configured_one_next_to_the_fps_count">"Shows the 3D resolution in use and the configured one, next to the FPS counter."</string>
     <string name="settings_shows_the_speed_counter_on_screen">"Shows the speed counter on screen."</string>
-    <string name="settings_shows_the_start_and_select_buttons_on_screen">"Shows the Start and Select buttons on screen."</string>
     <string name="settings_sign_in">"Sign in"</string>
     <string name="settings_sign_out">"Sign out"</string>
     <string name="settings_single_screen">"Single screen"</string>
@@ -706,10 +698,6 @@
     <string name="settings_sound">"Sound"</string>
     <string name="settings_sound_enabled">"Sound enabled"</string>
     <string name="settings_sound_on_unlock">"Sound on unlock"</string>
-    <string name="settings_special_button_i">"Special button I"</string>
-    <string name="settings_special_button_ii">"Special button II"</string>
-    <string name="settings_special_button_iii">"Special button III"</string>
-    <string name="settings_special_buttons">"Special buttons"</string>
     <string name="settings_spectator_mode">"Spectator mode"</string>
     <string name="settings_speed_1_fast">"Speed 1 (fast)"</string>
     <string name="settings_speed_2">"Speed 2"</string>
@@ -735,7 +723,6 @@
     <string name="settings_toolbox">"Toolbox"</string>
     <string name="settings_top_only">"Top only"</string>
     <string name="settings_tracks_achievements_without_sending_unlocks">"Tracks achievements without sending unlocks to the server."</string>
-    <string name="settings_transparency_of_the_buttons_at_0_they_re">"Transparency of the buttons. At 0 they\'re invisible but still work."</string>
     <string name="settings_trims_the_rom_s_padding_to_save_space">"Trims the ROM\'s padding to save space."</string>
     <string name="settings_tufts_blue">"Tufts Blue"</string>
     <string name="settings_turns_on_off_with_a_tap_instead_of_holding">"Turns on/off with a tap instead of holding."</string>
@@ -756,7 +743,7 @@
     <string name="settings_video">"Video"</string>
     <string name="settings_view_controller_mapping">"View controller mapping"</string>
     <string name="settings_viridian">"Viridian"</string>
-    <string name="settings_virtual_pad_opacity_special_buttons">"Virtual pad, opacity, Special buttons"</string>
+    <string name="settings_virtual_pad_opacity_special_buttons">Touch behavior and gamepad visibility</string>
     <string name="settings_volume">"Volume"</string>
     <string name="settings_volume_latency_microphone">"Volume, latency, microphone"</string>
     <string name="settings_what_to_do_with_a_connected_external_monitor_tv">"What to do with a connected external monitor/TV."</string>
@@ -834,4 +821,6 @@
     <string name="library_single_rom_save_location">Open this file with saves in app storage? To use saves beside the ROM, cancel and add its folder to the library.</string>
     <string name="settings_slide_face_buttons">Slide between face buttons</string>
     <string name="settings_slide_face_buttons_description">Slide one finger between A, B, X and Y, pressing one button at a time.</string>
+    <string name="layout_touch_hybrid">Touch hybrid</string>
+    <string name="layout_vertical_gap">Vertical with gap (24 dp)</string>
 </resources>

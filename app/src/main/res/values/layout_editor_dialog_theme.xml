@@ -1,0 +1,46 @@
+<resources><style name="LayoutEditorTheme" parent="LayoutEditorThemeBase" /><style name="LayoutEditorThemeBase" parent="Theme.AppCompat.DayNight.NoActionBar"><item name="colorPrimary">@color/layout_editor_wm_colorPrimary</item>
+        <item name="colorPrimaryDark">@color/layout_editor_wm_colorPrimaryDark</item>
+        <item name="colorAccent">@color/layout_editor_wm_colorAccent</item>
+        <item name="colorOnPrimary">@color/layout_editor_wm_colorOnPrimary</item>
+        <item name="colorOnSecondary">@color/layout_editor_wm_colorOnSecondary</item>
+        <item name="android:colorBackground">@color/layout_editor_wm_colorBackground</item>
+        <item name="android:windowBackground">@color/layout_editor_wm_colorBackground</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@color/layout_editor_wm_colorBackground</item>
+        <item name="alertDialogTheme">@style/WatermelonAlertDialog</item>
+        <item name="android:alertDialogTheme">@style/WatermelonAlertDialog</item>
+    </style><style name="WatermelonAlertDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_watermelon_dialog</item>
+        <item name="colorAccent">@color/layout_editor_wm_melonMain</item>
+        <item name="android:textColorPrimary">@color/layout_editor_wm_textColorPrimary</item>
+        <item name="android:textColorSecondary">@color/layout_editor_wm_textColorSecondary</item>
+        <item name="android:windowTitleStyle">@style/WatermelonAlertDialog.Title</item>
+        <item name="buttonBarPositiveButtonStyle">@style/WatermelonAlertDialog.Button</item>
+        <item name="buttonBarNegativeButtonStyle">@style/WatermelonAlertDialog.Button</item>
+        <item name="buttonBarNeutralButtonStyle">@style/WatermelonAlertDialog.Button</item>
+        <item name="alertDialogStyle">@style/WatermelonAlertDialog.Layout</item>
+        <item name="android:listChoiceBackgroundIndicator">@drawable/bg_watermelon_dialog_selection</item>
+        <item name="android:listSelector">@drawable/bg_watermelon_dialog_selection</item>
+    </style>
+
+    <style name="WatermelonAlertDialog.Layout" parent="AlertDialog.AppCompat">
+        <item name="singleChoiceItemLayout">@layout/watermelon_dialog_single_choice</item>
+        <item name="listItemLayout">@layout/watermelon_dialog_list_item</item>
+    </style>
+
+    <style name="WatermelonAlertDialogTitleBase" parent="Base.DialogWindowTitle.AppCompat">
+        <item name="android:fontFamily">@font/space_grotesk</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:textColor">@color/layout_editor_wm_textColorPrimary</item>
+    </style>
+
+    <style name="WatermelonAlertDialog.Title" parent="@style/WatermelonAlertDialogTitleBase" />
+
+    <style name="WatermelonAlertDialogButtonBase" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:textColor">@color/layout_editor_wm_melonMain</item>
+        <item name="android:fontFamily">@font/manrope</item>
+    </style>
+
+    <style name="WatermelonAlertDialog.Button" parent="@style/WatermelonAlertDialogButtonBase" />
+
+    </resources>
