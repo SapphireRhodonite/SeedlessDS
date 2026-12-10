@@ -13,6 +13,8 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.UUID
 
+internal class LayoutNameExistsException : IllegalArgumentException()
+
 internal class LayoutProfiles(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("layout_profiles", Context.MODE_PRIVATE)
 
@@ -67,7 +69,9 @@ internal class LayoutProfiles(context: Context) {
                 }
                 val id = if (copy || shared) UUID.randomUUID() else layout.id ?: UUID.randomUUID()
                 val layouts = read().associateByTo(LinkedHashMap()) { it.id }
-                layouts[id] = layout.copy(id = id)
+                val saved = layout.copy(id = id)
+                if (layouts[id]?.name != saved.name || !layouts.containsKey(id)) requireUniqueName(layouts.values, saved)
+                layouts[id] = saved
                 val editor = prefs.edit().putString("profiles", encode(layouts.values))
                 if (select) editor.putString(slot(game, dual), id.toString())
                 commit(editor)
@@ -79,17 +83,23 @@ internal class LayoutProfiles(context: Context) {
         lock.withLock { commit(prefs.edit().putString("profiles", encode(read().filterNot { it.id == id }))) }
     }
 
-    suspend fun merge(incoming: List<LayoutConfiguration>) = withContext(Dispatchers.IO) {
+    suspend fun merge(incoming: List<LayoutConfiguration>, restoreConflicts: Set<UUID> = emptySet()) = withContext(Dispatchers.IO) {
         lock.withLock {
             val layouts = read().associateByTo(LinkedHashMap()) { it.id }
             for (item in incoming) {
                 require(item.id != null && item.id != LayoutConfiguration.DEFAULT_ID)
                 val existing = layouts[item.id]
                 require(existing == null || existing == item)
+                if (existing == null) requireUniqueName(layouts.values, item, restoreConflicts)
                 layouts[item.id] = item
             }
             commit(prefs.edit().putString("profiles", encode(layouts.values)))
         }
+    }
+
+    private fun requireUniqueName(layouts: Collection<LayoutConfiguration>, item: LayoutConfiguration, allowed: Set<UUID> = emptySet()) {
+        val name = item.name ?: return
+        if (layouts.any { it.id != item.id && it.id !in allowed && it.name == name }) throw LayoutNameExistsException()
     }
 
     private fun commit(editor: android.content.SharedPreferences.Editor) {

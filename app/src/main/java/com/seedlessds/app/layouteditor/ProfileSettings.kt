@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 @Composable
 internal fun ProfileSettings(game: String?, settings: com.seedlessds.app.emu.DsSettings, onSelectionChanged: suspend () -> Unit, onBack: () -> Unit) {
@@ -25,6 +26,7 @@ internal fun ProfileSettings(game: String?, settings: com.seedlessds.app.emu.DsS
     val scope = rememberCoroutineScope()
     var selection by remember(game, independentPanels) { mutableStateOf<LayoutProfiles.Selection?>(null) }
     var editing by remember(game, independentPanels) { mutableStateOf<LayoutConfiguration?>(null) }
+    val deletedConflicts = remember { mutableMapOf<UUID, Set<UUID>>() }
     fun refresh(action: suspend () -> Unit = {}) {
         scope.launch {
             try {
@@ -74,8 +76,12 @@ internal fun ProfileSettings(game: String?, settings: com.seedlessds.app.emu.DsS
             },
             onCreateLayout = { editing = LayoutConfiguration.newCustom() },
             onEditLayout = { id -> editing = data.layouts.firstOrNull { it.id == id } },
-            onDeleteLayout = { layout -> layout.id?.let { refresh { store.remove(it); if (!preset && it == data.effective?.id) onSelectionChanged() } } },
-            onUndoDelete = { layout -> refresh { store.merge(listOf(layout)) } },
+            onDeleteLayout = { layout -> layout.id?.let { id -> refresh {
+                deletedConflicts[id] = store.selection().layouts.filter { it.id != id && it.name == layout.name }.mapNotNull { it.id }.toSet()
+                store.remove(id)
+                if (!preset && id == data.effective?.id) onSelectionChanged()
+            } } },
+            onUndoDelete = { layout -> refresh { store.merge(listOf(layout), layout.id?.let { deletedConflicts[it] }.orEmpty()) } },
             onBackClick = onBack,
         )
     }
@@ -92,6 +98,10 @@ internal fun rememberProfileTransfers(): Pair<() -> Unit, () -> Unit> {
                 withContext(Dispatchers.IO) { work() }
                 R.string.layout_profile_transfer_complete
             } catch (cancel: CancellationException) { throw cancel }
+            catch (_: LayoutNameExistsException) {
+                Toast.makeText(context, context.getString(R.string.layout_editor_layout_name) + ": " + context.getString(R.string.library_already_exists), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
             catch (_: Exception) { R.string.layout_profile_storage_error }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }

@@ -96,6 +96,8 @@ internal fun ProfileEditor(
                             done()
                         } catch (cancel: CancellationException) {
                             throw cancel
+                        } catch (_: LayoutNameExistsException) {
+                            Toast.makeText(context, context.getString(R.string.layout_editor_layout_name) + ": " + context.getString(R.string.library_already_exists), Toast.LENGTH_SHORT).show()
                         } catch (_: Exception) {
                             Toast.makeText(context, R.string.layout_profile_storage_error, Toast.LENGTH_SHORT).show()
                         } finally {
