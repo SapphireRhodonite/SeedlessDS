@@ -431,12 +431,24 @@ object MultiplayerRoom {
         }.onFailure { runCatching { closeSocket(peer.fd) } }
     }
 
+    private fun bindGuestInterface(fd: ParcelFileDescriptor, route: MultiplayerGroup) {
+        val result = SeedlessCore.multiplayerBindInterface(fd.fd, route.index)
+        if (result == 0) return
+        check(result == INTERFACE_PERMISSION_DENIED)
+        val network = NetworkInterface.getByIndex(route.index)
+        check(MultiplayerSession.group == route && network != null && network.name == route.interfaceName &&
+            network.isUp && network.interfaceAddresses.count { it.address == route.local } == 1)
+        val index = if (java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.BIG_ENDIAN)
+            route.index else Integer.reverseBytes(route.index)
+        Os.setsockoptInt(fd.fileDescriptor, OsConstants.IPPROTO_IP, IP_UNICAST_IF, index)
+    }
+
     private suspend fun follow(route: MultiplayerGroup, port: Int) {
         while (mutableState.value?.role == Role.GUEST && mutableState.value?.closed == false) {
             val socket = Socket()
             try {
                 socket.bind(InetSocketAddress(route.local, 0))
-                ParcelFileDescriptor.fromSocket(socket).use { bindInterface(it, route) }
+                ParcelFileDescriptor.fromSocket(socket).use { bindGuestInterface(it, route) }
                 socket.connect(InetSocketAddress(route.owner, port), LINK_TIMEOUT_MS)
                 socket.tcpNoDelay = true
             } catch (error: Exception) {
@@ -522,6 +534,7 @@ object MultiplayerRoom {
         }
     }
 
+    private const val IP_UNICAST_IF = 50
     private const val INTERFACE_PERMISSION_DENIED = -2
     private const val TAG = "MultiplayerRoom"
     const val HOST_KEY = "host"
