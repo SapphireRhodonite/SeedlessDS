@@ -164,6 +164,7 @@ fun SettingsScreen(
     var confirmReset by remember { mutableStateOf(false) }
     val setS: (DsSettings) -> Unit = { s = it }
     val perGame = subtitle != null
+    val visit = rememberPanelVisit(s.extDisplayType == 0)
 
     androidx.compose.runtime.LaunchedEffect(openCat, perGame) {
         if (openCat < 0) {
@@ -200,19 +201,24 @@ fun SettingsScreen(
 
     suspend fun layoutSelected() {
         val dual = s.extDisplayType != 0 && com.seedlessds.app.emu.ExternalSurface.attached
-        if (gameRunning) {
-            s = if (dual) s.copy(dualScreenPreset = DualScreenPresets.OFF) else s.copy(singlePanelPreset = -1)
+        if (gameRunning || visit.mode == PanelMode.FOLD) {
+            s = if (visit.mode == PanelMode.FOLD) s.copy(fold = s.fold.copy(order = 0, single = -1))
+                else if (dual) s.copy(dualScreenPreset = DualScreenPresets.OFF) else s.copy(singlePanelPreset = -1)
             if (s != initial) onSave(s)
         }
         onLayoutChanged()
     }
 
     if (subPage == PRESETS_PAGE) {
-        PresetsScreen(s, setS, layoutGameKey, onLayoutChanged = ::layoutSelected) { subPage = null }
+        androidx.compose.runtime.key(visit.mode) { androidx.compose.runtime.CompositionLocalProvider(LocalPanelVisit provides visit) {
+            PresetsScreen(s, setS, layoutGameKey, onLayoutChanged = ::layoutSelected) { subPage = null }
+        } }
         return
     }
     if (subPage == "layoutProfiles") {
-        com.seedlessds.app.layouteditor.ProfileSettings(layoutGameKey, s, onSelectionChanged = ::layoutSelected) { subPage = null }
+        androidx.compose.runtime.key(visit.mode) { androidx.compose.runtime.CompositionLocalProvider(LocalPanelVisit provides visit) {
+            com.seedlessds.app.layouteditor.ProfileSettings(layoutGameKey, s, onSelectionChanged = ::layoutSelected) { subPage = null }
+        } }
         return
     }
 

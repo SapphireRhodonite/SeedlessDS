@@ -26,10 +26,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-internal fun singlePanelVariant(size: IntSize) = UILayoutVariant(
+internal fun singlePanelVariant(size: IntSize, fold: Boolean = false) = UILayoutVariant(
     Point(size.width, size.height), Insets.Zero,
     if (size.width > size.height) Orientation.LANDSCAPE else Orientation.PORTRAIT,
-    emptyList(), LayoutDisplayPair(LayoutDisplay(0, LayoutDisplay.Type.BUILT_IN, size.width, size.height), null),
+    emptyList(), LayoutDisplayPair(LayoutDisplay(0, LayoutDisplay.Type.BUILT_IN, size.width, size.height), null), fold,
 )
 
 @Composable
@@ -37,6 +37,7 @@ internal fun ProfileEditor(
     initial: LayoutConfiguration,
     inherited: UILayout?,
     independentPanels: Boolean,
+    fold: Boolean = false,
     save: suspend (LayoutConfiguration, Boolean) -> Unit,
     done: () -> Unit,
 ) {
@@ -79,7 +80,7 @@ internal fun ProfileEditor(
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(Modifier.fillMaxSize().onSizeChanged { size = it }) {
         if (size.width <= 0 || size.height <= 0) return@Box
-        val variant = remember(size, displays) { displays?.variant(size) ?: singlePanelVariant(size) }
+        val variant = remember(size, displays, fold) { displays?.variant(size) ?: singlePanelVariant(size, fold) }
         val fallback = remember(inherited, variant, context) {
             (if (displays == null) inherited else null) ?: DefaultLayoutProvider(context, ScreenUnitsConverter(context)).buildDefaultLayout(variant)
         }

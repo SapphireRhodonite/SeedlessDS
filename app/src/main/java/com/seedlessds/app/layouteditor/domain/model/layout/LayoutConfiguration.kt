@@ -10,6 +10,7 @@ data class LayoutConfiguration(
     val useCustomOpacity: Boolean,
     val opacity: Int,
     val layoutVariants: Map<UILayoutVariant, UILayout>,
+    val panelMode: String? = null,
 ) {
 
     companion object {

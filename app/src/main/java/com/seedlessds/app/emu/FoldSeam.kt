@@ -24,7 +24,8 @@ internal data class FoldSeam(val horizontal: Boolean, val start: Int, val end: I
                 preset && (if (internal) cfg.dsIntFillW else cfg.dsExtFillW),
                 preset && (if (internal) cfg.dsIntFillH else cfg.dsExtFillH),
                 if (!preset) DualScreenPresets.ALIGN_CENTER else if (internal) cfg.dsIntAlign else cfg.dsExtAlign,
-                preset && cfg.dsSameSize, own, if (internal) second else first)
+                preset && cfg.dsSameSize, own, if (internal) second else first,
+                if (!preset) 1 else if (internal) cfg.dsIntHorizontal else cfg.dsExtHorizontal)
         }
         val secondRect = slot(false)
         secondRect[if (horizontal) 1 else 0] += end.toFloat()
@@ -70,8 +71,8 @@ internal data class FoldSeam(val horizontal: Boolean, val start: Int, val end: I
         fun divides(feature: FoldingFeature): Boolean =
             feature.isSeparating || feature.occlusionType == FoldingFeature.OcclusionType.FULL
 
-        fun inWindow(feature: FoldingFeature?, origin: IntOffset, size: IntSize): FoldSeam? {
-            if (feature == null || !divides(feature)) return null
+        fun inWindow(feature: FoldingFeature?, origin: IntOffset, size: IntSize, requireDivider: Boolean = true): FoldSeam? {
+            if (feature == null || requireDivider && !divides(feature)) return null
             val b = feature.bounds
             val horizontal = feature.orientation == FoldingFeature.Orientation.HORIZONTAL
             val start = if (horizontal) b.top - origin.y else b.left - origin.x

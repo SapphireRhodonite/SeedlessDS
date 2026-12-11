@@ -63,6 +63,7 @@ object ExternalSurface {
 }
 
 object ExternalLayout {
+    @Volatile internal var visitRatio: Boolean? = null
     @Volatile internal var profile: EditedPanel? = null
     @Volatile internal var background: LayerBackground? = null
 
@@ -81,7 +82,7 @@ object ExternalLayout {
             dpi.let { d -> DualScreenPresets.publishExternal(DualScreenPresets.panel(viewW, viewH, d?.get(0) ?: 0f, d?.get(1) ?: 0f, d?.get(2)?.toInt() ?: 0)) }
             val r = DualScreenPresets.rect(
                 viewW.toFloat(), viewH.toFloat(),
-                keepRatio = cfg.dsKeepRatio,
+                keepRatio = visitRatio ?: cfg.dsKeepRatio,
                 integer = cfg.integerScale,
                 fillW = cfg.dsExtFillW,
                 fillH = cfg.dsExtFillH,

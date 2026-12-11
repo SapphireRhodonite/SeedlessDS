@@ -59,9 +59,9 @@ internal fun LayoutConfiguration.layoutForDisplays(variant: UILayoutVariant): UI
     }?.value
 }
 
-internal fun LayoutConfiguration.playLayout(view: android.view.View, size: IntSize, displays: EditorDisplays?): UILayout? {
+internal fun LayoutConfiguration.playLayout(view: android.view.View, size: IntSize, displays: EditorDisplays?, fold: Boolean = false): UILayout? {
     if (size.width <= 0 || size.height <= 0) return null
-    fun variant(s: IntSize) = displays?.variant(s) ?: singlePanelVariant(s)
+    fun variant(s: IntSize) = displays?.variant(s) ?: singlePanelVariant(s, fold)
     layoutForDisplays(variant(size))?.let { return it }
     val display = view.display ?: return null
     val full = Point()

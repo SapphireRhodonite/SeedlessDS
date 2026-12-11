@@ -1,0 +1,7 @@
+<resources>
+  <string name="fold_panel_presets">Foldable screen layout</string>
+  <string name="fold_first_top">First region: top screen</string>
+  <string name="fold_first_bottom">First region: bottom screen</string>
+  <string name="fold_first_region">First region</string>
+  <string name="fold_second_region">Second region</string>
+</resources>

@@ -19,32 +19,34 @@ import java.util.UUID
 
 @Composable
 internal fun ProfileSettings(game: String?, settings: com.seedlessds.app.emu.DsSettings, onSelectionChanged: suspend () -> Unit, onBack: () -> Unit) {
-    val independentPanels = rememberEditorDisplays() != null && settings.extDisplayType != 0
-    val preset = if (independentPanels) settings.dualScreenPreset != 0 else com.seedlessds.app.emu.OptionalLayoutTemplate.supports(settings.singlePanelPreset)
+    val visit = com.seedlessds.app.emu.rememberPanelVisit(settings.extDisplayType == 0)
+    val fold = visit.mode == com.seedlessds.app.emu.PanelMode.FOLD
+    val independentPanels = visit.mode == com.seedlessds.app.emu.PanelMode.DUAL
+    val preset = if (fold) settings.fold.order != 0 || settings.fold.single >= 0 else if (independentPanels) settings.dualScreenPreset != 0 else com.seedlessds.app.emu.OptionalLayoutTemplate.supports(settings.singlePanelPreset)
     val context = LocalContext.current
     val store = remember(context) { LayoutProfiles(context) }
     val scope = rememberCoroutineScope()
-    var selection by remember(game, independentPanels) { mutableStateOf<LayoutProfiles.Selection?>(null) }
-    var editing by remember(game, independentPanels) { mutableStateOf<LayoutConfiguration?>(null) }
+    var selection by remember(game, visit.mode) { mutableStateOf<LayoutProfiles.Selection?>(null) }
+    var editing by remember(game, visit.mode) { mutableStateOf<LayoutConfiguration?>(null) }
     val deletedConflicts = remember { mutableMapOf<UUID, Set<UUID>>() }
     fun refresh(action: suspend () -> Unit = {}) {
         scope.launch {
             try {
                 action()
-                selection = store.selection(game, independentPanels)
+                selection = store.selection(game, independentPanels, fold)
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) {
                 Toast.makeText(context, R.string.layout_profile_storage_error, Toast.LENGTH_SHORT).show()
             }
         }
     }
-    LaunchedEffect(store, game, independentPanels) { refresh() }
+    LaunchedEffect(store, game, visit.mode) { refresh() }
     BackHandler(onBack = onBack)
     editing?.let { current ->
-        ProfileEditor(current, null, independentPanels,
+        ProfileEditor(current, null, independentPanels, fold,
             save = { layout, copy ->
-                val saved = store.save(layout, copy, game, copy || current.id == null, independentPanels)
-                if (saved == store.selection(game, independentPanels).effective?.id) onSelectionChanged()
+                val saved = store.save(layout, copy, game, copy || current.id == null, independentPanels, fold = fold)
+                if (saved == store.selection(game, independentPanels, fold).effective?.id) onSelectionChanged()
             },
             done = { editing = null; refresh() })
         return
@@ -70,7 +72,7 @@ internal fun ProfileSettings(game: String?, settings: com.seedlessds.app.emu.DsS
             markSelection = !preset,
             onLayoutSelected = { id ->
                 refresh {
-                    store.select(game, id, independentPanels)
+                    store.select(game, id, independentPanels, fold)
                     onSelectionChanged()
                 }
             },

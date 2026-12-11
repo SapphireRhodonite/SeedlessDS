@@ -92,6 +92,7 @@ data class DsSettings(
     val singleBottomAlign: Int = DualScreenPresets.ALIGN_CENTER,
     val singleBottomHorizontal: Int = -1,
     val singlePanelPreset: Int = -1,
+    val fold: FoldOptions = FoldOptions(),
     val dualScreenPreset: Int = DualScreenPresets.OFF,
     val dsKeepRatio: Boolean = false,
     val dsIntFillW: Boolean = false,
@@ -331,6 +332,15 @@ object SettingsRepo {
             singleBottomAlign = p.getInt("_ScreenPresetBottomAlign", if (independent) d.singleBottomAlign else p.getInt("_ScreenPresetAlign", d.singleBottomAlign)).takeIf { it in 0..2 } ?: DualScreenPresets.ALIGN_CENTER,
             singleBottomHorizontal = p.getInt("_ScreenPresetBottomHorizontal", d.singleBottomHorizontal).coerceIn(-1, 2),
             singlePanelPreset = p.getInt("_SinglePanelPreset", d.singlePanelPreset),
+            fold = FoldOptions(
+                order = p.getInt("_FoldOrder", d.fold.order).takeIf { it in 0..2 } ?: 0,
+                single = p.getInt("_FoldSingle", d.fold.single).takeIf { it in -1..6 && it != 3 } ?: -1,
+                integer = p.getBoolean("_FoldInteger", d.fold.integer),
+                firstY = p.getInt("_FoldFirstY", d.fold.firstY),
+                secondY = p.getInt("_FoldSecondY", d.fold.secondY),
+                firstX = p.getInt("_FoldFirstX", d.fold.firstX),
+                secondX = p.getInt("_FoldSecondX", d.fold.secondX),
+            ),
             dualScreenPreset = p.getInt("_DualScreenPreset", d.dualScreenPreset).takeIf { it in 1..2 } ?: DualScreenPresets.OFF,
             dsKeepRatio = p.getBoolean("_DsKeepRatio", d.dsKeepRatio),
             dsIntFillW = p.getBoolean("_DsIntFillW", d.dsIntFillW),
@@ -443,6 +453,13 @@ object SettingsRepo {
             putInt("_ScreenPresetBottomAlign", s.singleBottomAlign)
             putInt("_ScreenPresetBottomHorizontal", s.singleBottomHorizontal)
             putInt("_SinglePanelPreset", s.singlePanelPreset)
+            putInt("_FoldOrder", s.fold.order)
+            putInt("_FoldSingle", s.fold.single)
+            putBoolean("_FoldInteger", s.fold.integer)
+            putInt("_FoldFirstY", s.fold.firstY)
+            putInt("_FoldSecondY", s.fold.secondY)
+            putInt("_FoldFirstX", s.fold.firstX)
+            putInt("_FoldSecondX", s.fold.secondX)
             putInt("_DualScreenPreset", s.dualScreenPreset)
             putBoolean("_DsKeepRatio", s.dsKeepRatio)
             putBoolean("_DsIntFillW", s.dsIntFillW)
@@ -560,6 +577,13 @@ object SettingsRepo {
         di("_ScreenPresetBottomAlign", s.singleBottomAlign, b.singleBottomAlign)
         di("_ScreenPresetBottomHorizontal", s.singleBottomHorizontal, b.singleBottomHorizontal)
         di("_SinglePanelPreset", s.singlePanelPreset, b.singlePanelPreset)
+        di("_FoldOrder", s.fold.order, b.fold.order)
+        di("_FoldSingle", s.fold.single, b.fold.single)
+        db("_FoldInteger", s.fold.integer, b.fold.integer)
+        di("_FoldFirstY", s.fold.firstY, b.fold.firstY)
+        di("_FoldSecondY", s.fold.secondY, b.fold.secondY)
+        di("_FoldFirstX", s.fold.firstX, b.fold.firstX)
+        di("_FoldSecondX", s.fold.secondX, b.fold.secondX)
         di("_DualScreenPreset", s.dualScreenPreset, b.dualScreenPreset)
         db("_DsKeepRatio", s.dsKeepRatio, b.dsKeepRatio)
         db("_DsIntFillW", s.dsIntFillW, b.dsIntFillW)

@@ -96,13 +96,24 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
         queueEvent { renderer.refreshGeometry() }
     }
 
-    @Volatile private var foldSeam: FoldSeam? = null
-    internal fun setFoldSeam(seam: FoldSeam?) {
-        if (foldSeam == seam) return
-        foldSeam = seam
+    @Volatile private var panelRouting = PanelRouting(PanelMode.SINGLE, true, null)
+    private val foldSeam get() = panelRouting.seam
+    private var appliedFold = FoldOptions()
+    private var appliedDualOrder = DualScreenPresets.OFF
+
+    internal fun setPanelRouting(next: PanelRouting, options: FoldOptions, dualOrder: Int): Boolean {
+        val effectiveDualOrder = if (next.mode == PanelMode.DUAL) dualOrder else DualScreenPresets.OFF
+        if (next == panelRouting && options == appliedFold && effectiveDualOrder == appliedDualOrder) return false
+        panelRouting = next
+        appliedFold = options
+        appliedDualOrder = effectiveDualOrder
+        ExternalLayout.visitRatio = next.keepRatio.takeIf { next.mode == PanelMode.DUAL }
         stylusInput.cancel()
         queueEvent { renderer.refreshGeometry() }
+        return true
     }
+
+    internal fun clearPanelRouting() { ExternalLayout.visitRatio = null }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -694,7 +705,8 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
 
         private fun writeScreenGeometry(w: Int, h: Int) {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)
-            val stored = SettingsRepo.current
+            val routing = panelRouting
+            val stored = routing.settings(SettingsRepo.current)
             val current = if (customLayout && !stored.hasSinglePreset && !ExternalSurface.attached) stored.forCustomLayout() else stored
             val template = layoutTemplate
             val cfg = if (template != null && OptionalLayoutTemplate.from(template) == null && !current.hasSinglePreset && !ExternalSurface.attached)
@@ -703,19 +715,20 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
             geoExternal = ExternalSurface.attached
             val geo = FloatArray(24)
             val seam = foldSeam?.takeIf { !geoExternal && it.end < (if (it.horizontal) h else w) }
-            val optional = if (!geoExternal && seam == null)
+            val pairedFold = !geoExternal && routing.mode == PanelMode.FOLD && stored.dualScreenPreset in 1..2
+            val optional = if (!pairedFold && !geoExternal && seam == null)
                 OptionalLayoutTemplate.from(current.singlePanelPreset) else null
             stylusInput.releaseOutside = optional != null
-            val singlePreset = !geoExternal && (cfg.hasSinglePreset || optional != null)
-            val logicalPreset = !geoExternal && !singlePreset && cfg.screenLayout == 0
-            val edited = editedLcdPair?.takeIf { it.width == w && it.height == h && !singlePreset && seam == null && !geoExternal && !DualScreenPresets.singleScreen(cfg) }
+            val singlePreset = !pairedFold && !geoExternal && (cfg.hasSinglePreset || optional != null)
+            val logicalPreset = !pairedFold && !geoExternal && !singlePreset && cfg.screenLayout == 0
+            val edited = editedLcdPair?.takeIf { !pairedFold && it.width == w && it.height == h && !singlePreset && seam == null && !geoExternal && !DualScreenPresets.singleScreen(cfg) }
             fun com.seedlessds.app.layouteditor.domain.model.Rect.pixels() =
                 floatArrayOf(x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat())
             val previousLayers = activeLayers
             val mainPanel = editedDisplays?.main?.takeIf { geoExternal && it.matches(w, h) }
             val requested = if (geoExternal) mainPanel?.takeUnless { it.simple }?.layers else requestedLayers
             val previousDirect = direct
-            val candidate = requested?.takeIf { !singlePreset && seam == null && (mainPanel != null || !DualScreenPresets.singleScreen(cfg)) &&
+            val candidate = requested?.takeIf { !pairedFold && !singlePreset && seam == null && (mainPanel != null || !DualScreenPresets.singleScreen(cfg)) &&
                 it.width == w && it.height == h }
             if (candidate != null && candidate.backToFront.any {
                     val tile = candidate.source(it)
@@ -731,6 +744,7 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
             }
             activePanelTouch = mainPanel?.takeIf { it.simple && it.bottom }?.rect
             val (rawTop, rawBot) = when {
+                pairedFold -> routing.split(w, h, resources.displayMetrics.density, screenGap(cfg)).lcdSlots(w, h, stored)
                 mainPanel != null -> mainPanel.rect.pixels() to null
                 edited != null -> edited.top.pixels() to edited.bottom.pixels()
                 seam != null -> seam.singleSlots(w, h, cfg)
@@ -752,12 +766,12 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
                 if (showingBottom) { bottomScreenRect = r; topScreenRect = zero }
                 else { topScreenRect = r; bottomScreenRect = zero }
             } else {
-                val firstSlot = if (singlePreset || edited != null || seam != null) rawTop else xform(rawTop, w, h, ControlLayout.topScale, ControlLayout.topOffX, ControlLayout.topOffY)
-                val secondSlot = if (singlePreset || edited != null || seam != null) rawBot else xform(rawBot, w, h, ControlLayout.botScale, ControlLayout.botOffX, ControlLayout.botOffY)
-                val swap = if (optional != null || edited != null) cfg.swapScreens else if (logicalPreset)
+                val firstSlot = if (pairedFold || singlePreset || edited != null || seam != null) rawTop else xform(rawTop, w, h, ControlLayout.topScale, ControlLayout.topOffX, ControlLayout.topOffY)
+                val secondSlot = if (pairedFold || singlePreset || edited != null || seam != null) rawBot else xform(rawBot, w, h, ControlLayout.botScale, ControlLayout.botOffX, ControlLayout.botOffY)
+                val swap = if (pairedFold) routing.firstIsBottom(stored) else if (optional != null || edited != null) cfg.swapScreens else if (logicalPreset)
                     cfg.swapScreens
                 else cfg.swapScreens && seam?.horizontal != true
-                val fitSlots = edited == null && !singlePreset
+                val fitSlots = !pairedFold && edited == null && !singlePreset
                 val upper = if (fitSlots) cfg.layoutSlotFit(geoExternal, bottom = swap).fit(firstSlot) else firstSlot
                 val lower = if (fitSlots) cfg.layoutSlotFit(geoExternal, bottom = !swap).fit(secondSlot) else secondSlot
                 val topRect = if (swap) lower else upper
@@ -846,7 +860,7 @@ class DsGlView(context: Context, val lowLatency: Boolean) : SurfaceView(context)
 
         fun reapplyDisplay() {
             if (viewW == 0 || viewH == 0) return
-            val cfg = SettingsRepo.current
+            val cfg = panelRouting.settings(SettingsRepo.current)
             val key = displayKeyOf(cfg)
             if (key == displayKey) return
             displayKey = key

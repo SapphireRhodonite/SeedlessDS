@@ -22,22 +22,28 @@ internal class LayoutProfiles(context: Context) {
 
     private fun key(game: String?) = game?.let { "game:$it" } ?: "global"
 
-    private fun slot(game: String?, dual: Boolean) = (if (dual) "dual:" else "single:") + key(game)
+    private fun slot(game: String?, dual: Boolean, fold: Boolean = false) = (if (fold) "fold:" else if (dual) "dual:" else "single:") + key(game)
 
-    suspend fun selection(game: String? = null, dual: Boolean? = null): Selection = withContext(Dispatchers.IO) {
+    suspend fun selection(game: String? = null, dual: Boolean? = null, fold: Boolean = false): Selection = withContext(Dispatchers.IO) {
         lock.withLock {
             val layouts = read().filter { layout ->
-                dual == null || layout.layoutVariants.keys.any { (it.displays.secondaryScreenDisplay != null) == dual }
+                dual == null || when (layout.panelMode) {
+                    "FOLD" -> fold
+                    "DUAL" -> dual && !fold
+                    "SINGLE" -> !dual && !fold
+                    null -> layout.layoutVariants.keys.any { (it.displays.secondaryScreenDisplay != null) == dual && (dual || it.foldInterior == fold) }
+                    else -> false
+                }
             }
             fun id(scope: String?): UUID? {
-                val field = if (dual == null) key(scope) else slot(scope, dual)
-                val name = if (prefs.contains(field)) field else key(scope)
+                val field = if (dual == null) key(scope) else slot(scope, dual, fold)
+                val name = if (fold || prefs.contains(field)) field else key(scope)
                 return prefs.getString(name, null)?.let { value ->
                     if (value == LayoutConfiguration.DEFAULT_ID.toString()) LayoutConfiguration.DEFAULT_ID
                     else layouts.firstOrNull { it.id.toString() == value }?.id
                 }
             }
-            fun template(scope: String?) = if (dual != null && prefs.contains(slot(scope, dual))) null else prefs.getInt("template:" + key(scope), -1).takeIf { it in 0..2 || it == 4 }
+            fun template(scope: String?) = if (fold || dual != null && prefs.contains(slot(scope, dual, fold))) null else prefs.getInt("template:" + key(scope), -1).takeIf { it in 0..2 || it == 4 }
             val localTemplate = template(game)
             val chosen = id(game)
             val effective = chosen ?: id(null)
@@ -47,10 +53,10 @@ internal class LayoutProfiles(context: Context) {
         }
     }
 
-    suspend fun select(game: String?, id: UUID?, dual: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun select(game: String?, id: UUID?, dual: Boolean, fold: Boolean = false) = withContext(Dispatchers.IO) {
         lock.withLock {
             require(id == null || id == LayoutConfiguration.DEFAULT_ID || read().any { it.id == id })
-            commit(prefs.edit().putString(slot(game, dual), id?.toString().orEmpty()))
+            commit(prefs.edit().putString(slot(game, dual, fold), id?.toString().orEmpty()))
         }
     }
 
@@ -61,19 +67,20 @@ internal class LayoutProfiles(context: Context) {
         }
     }
 
-    suspend fun save(layout: LayoutConfiguration, copy: Boolean, game: String?, select: Boolean, dual: Boolean, isolateGame: Boolean = false): UUID =
+    suspend fun save(layout: LayoutConfiguration, copy: Boolean, game: String?, select: Boolean, dual: Boolean, isolateGame: Boolean = false, fold: Boolean = false): UUID =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 val shared = isolateGame && layout.id != null && prefs.all.any { (owner, value) ->
-                    owner != slot(game, dual) && owner != "profiles" && value == layout.id.toString()
+                    owner != slot(game, dual, fold) && owner != "profiles" && value == layout.id.toString()
                 }
                 val id = if (copy || shared) UUID.randomUUID() else layout.id ?: UUID.randomUUID()
                 val layouts = read().associateByTo(LinkedHashMap()) { it.id }
-                val saved = layout.copy(id = id)
+                require(layout.panelMode == null || layout.panelMode == (if (fold) "FOLD" else if (dual) "DUAL" else "SINGLE"))
+                val saved = layout.copy(id = id, panelMode = if (fold) "FOLD" else layout.panelMode)
                 if (layouts[id]?.name != saved.name || !layouts.containsKey(id)) requireUniqueName(layouts.values, saved)
                 layouts[id] = saved
                 val editor = prefs.edit().putString("profiles", encode(layouts.values))
-                if (select) editor.putString(slot(game, dual), id.toString())
+                if (select) editor.putString(slot(game, dual, fold), id.toString())
                 commit(editor)
                 id
             }

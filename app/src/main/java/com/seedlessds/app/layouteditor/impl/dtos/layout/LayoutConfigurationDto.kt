@@ -20,6 +20,7 @@ data class LayoutConfigurationDto(
     val opacity: Int,
     @SerializedName("layoutVariants")
     val layoutVariants: List<LayoutEntryDto>,
+    @SerializedName("panelMode") val panelMode: String? = null,
 ) {
 
     companion object {
@@ -34,6 +35,7 @@ data class LayoutConfigurationDto(
                 layoutConfiguration.layoutVariants.map {
                     LayoutEntryDto(UILayoutVariantDto.fromModel(it.key), UILayoutDto.fromModel(it.value))
                 },
+                layoutConfiguration.panelMode,
             )
         }
     }
@@ -49,6 +51,7 @@ data class LayoutConfigurationDto(
             layoutVariants.associate {
                 it.variant.toModel() to it.layout.toModel()
             },
+            panelMode,
         )
     }
 

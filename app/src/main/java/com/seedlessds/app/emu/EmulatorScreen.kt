@@ -208,28 +208,27 @@ internal fun EmulatorScreen(
     androidx.compose.runtime.LaunchedEffect(editingControls) {
         glView.showEditorGeometry(editingControls) { rectTick++ }
     }
-    var windowOrigin by remember { mutableStateOf(IntOffset.Zero) }
-    var fold by remember(glView) { mutableStateOf<FoldingFeature?>(null) }
-    LaunchedEffect(glView) {
-        val activity = glView.context as? EmulatorActivity ?: return@LaunchedEffect
-        activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { layout ->
-                fold = layout.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull(FoldSeam::divides)
-            }
-        }
-    }
-    val seam = if (hasExternal()) null else FoldSeam.inWindow(fold, windowOrigin, canvasPx)
-    LaunchedEffect(glView, seam) { glView.setFoldSeam(seam) }
+    val visit = rememberPanelVisit(SettingsRepo.current.extDisplayType == 0)
+    val mode = visit.mode
+    val foldInterior = mode == PanelMode.FOLD
+    val routing = visit.routing
+    val seam = routing.seam
     val controlBounds = remember { mutableStateMapOf<String, Rect>() }
     val profiles = remember(ctx) { LayoutProfiles(ctx) }
-    var activeProfile by remember(gameTitle) { mutableStateOf(initialProfile) }
+    val startupProfile = remember(gameTitle) { java.util.concurrent.atomic.AtomicReference(initialProfile) }
+    var activeProfile by remember(gameTitle, mode) { mutableStateOf(startupProfile.getAndSet(null).takeUnless { foldInterior }) }
     val ownerView = androidx.compose.ui.platform.LocalView.current
-    val currentDisplay = remember(settings, perGame, overlay) { SettingsRepo.current }
+    val storedDisplay = remember(settings, perGame, overlay) { SettingsRepo.current }
+    val currentDisplay = remember(storedDisplay, routing) { routing.settings(storedDisplay) }
+    androidx.compose.runtime.SideEffect {
+        if (glView.setPanelRouting(routing, storedDisplay.fold, storedDisplay.dualScreenPreset)) onApplyExternal()
+    }
+    androidx.compose.runtime.DisposableEffect(glView) { onDispose { glView.clearPanelRouting() } }
     val screenSettings = remember(currentDisplay, activeProfile) {
         if (activeProfile?.effective != null) currentDisplay.forCustomLayout() else currentDisplay
     }
     val explicitOrder = screenSettings.dualScreenPreset in DualScreenPresets.INTERNAL_TOP..DualScreenPresets.INTERNAL_BOTTOM
-    val useProfileLcd = if (hasExternal()) !explicitOrder else !screenSettings.hasSinglePreset
+    val useProfileLcd = if (hasExternal()) !explicitOrder else !(foldInterior && explicitOrder) && !screenSettings.hasSinglePreset
     val dualOutput = glView.context is GameActivity && hasExternal()
     val displays = if (dualOutput) rememberEditorDisplays() else null
     val pair = if (dualOutput) {
@@ -248,8 +247,8 @@ internal fun EmulatorScreen(
     } else null
     androidx.compose.runtime.SideEffect { glView.setEditedDisplays(pair.takeIf { useProfileLcd }) }
     androidx.compose.runtime.DisposableEffect(glView) { onDispose { glView.setEditedDisplays(null) } }
-    val primaryProfile = pair?.main?.layout ?: remember(activeProfile, canvasPx) {
-        activeProfile?.effective?.playLayout(ownerView, canvasPx, null)?.mainScreenLayout
+    val primaryProfile = pair?.main?.layout ?: remember(activeProfile, canvasPx, foldInterior) {
+        activeProfile?.effective?.playLayout(ownerView, canvasPx, null, foldInterior)?.mainScreenLayout
     }
     androidx.compose.runtime.SideEffect { glView.setLayoutTemplate(activeProfile?.template, activeProfile?.effective != null) }
     val profilePieces = primaryProfile?.components
@@ -278,10 +277,10 @@ internal fun EmulatorScreen(
     androidx.compose.runtime.DisposableEffect(glView) {
         onDispose { glView.layerBackground = null; ExternalLayout.background = null }
     }
-    LaunchedEffect(glView, gameTitle, overlay, canvasPx, dualOutput) {
-        if (overlay != Overlay.NONE || canvasPx.width <= 0 || canvasPx.height <= 0) return@LaunchedEffect
+    LaunchedEffect(glView, gameTitle, overlay, canvasPx, dualOutput, mode) {
+        if (canvasPx.width <= 0 || canvasPx.height <= 0) return@LaunchedEffect
         val selection = try {
-            profiles.selection(gameTitle, dualOutput)
+            profiles.selection(gameTitle, dualOutput, foldInterior)
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
         catch (_: Exception) {
             android.widget.Toast.makeText(ctx, R.string.layout_profile_storage_error, android.widget.Toast.LENGTH_SHORT).show()
@@ -326,13 +325,14 @@ internal fun EmulatorScreen(
         else { settings = next; onApplySettings(next) }
     }
     suspend fun reloadLayout() {
-        val nextProfile = profiles.selection(gameTitle, dualOutput)
+        val nextProfile = profiles.selection(gameTitle, dualOutput, foldInterior)
         val hasGameLayout = nextProfile.selected != null || nextProfile.ownTemplate != null
         val hasGameSettings = SettingsRepo.hasPerGame(ctx, gameTitle)
         val global = overlay == Overlay.SETTINGS
         if (!global || !hasGameLayout && !hasGameSettings) {
             val current = SettingsRepo.current
-            val next = if (hasExternal()) current.copy(dualScreenPreset = DualScreenPresets.OFF)
+            val next = if (foldInterior) current.copy(fold = current.fold.copy(order = 0, single = -1))
+                else if (hasExternal()) current.copy(dualScreenPreset = DualScreenPresets.OFF)
                 else current.copy(singlePanelPreset = -1)
             if (next != current) {
                 if (overlay == Overlay.SETTINGS_GAME || hasGameLayout || hasGameSettings) {
@@ -397,10 +397,10 @@ internal fun EmulatorScreen(
     BackHandler(enabled = overlay == Overlay.NONE && !editingControls) { if (!settings.disableBackButton) overlay = Overlay.MENU }
     BackHandler(enabled = overlay == Overlay.MENU) { overlay = Overlay.NONE }
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalPanelVisit provides visit) {
     Box(Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned {
         canvasPx = it.size
-        val pos = it.positionInWindow()
-        windowOrigin = IntOffset(pos.x.roundToInt(), pos.y.roundToInt())
+
     }) {
         var surfaceMounted by remember(glView) { mutableStateOf(false) }
         val layoutReady = canvasPx.width > 0 && canvasPx.height > 0 && (!dualOutput || displays != null)
@@ -588,7 +588,7 @@ internal fun EmulatorScreen(
             Overlay.ACHIEVEMENTS -> Surface(Modifier.fillMaxSize()) {
                 AchievementsScreen { overlay = Overlay.MENU }
             }
-            Overlay.PRESETS -> Box(Modifier.fillMaxSize().background(Color(0xBB08070A))) {
+            Overlay.PRESETS -> androidx.compose.runtime.key(mode) { Box(Modifier.fillMaxSize().background(Color(0xBB08070A))) {
                 PresetsScreen(
                     settings = if (SettingsRepo.hasPerGame(ctx, gameTitle)) perGame else settings,
                     layoutGameKey = gameTitle.takeIf { SettingsRepo.hasPerGame(ctx, it) || activeProfile?.selected != null || activeProfile?.ownTemplate != null },
@@ -598,6 +598,7 @@ internal fun EmulatorScreen(
                     onChange = { next -> applyDisplayPersist { next } },
                     onBack = { overlay = Overlay.MENU },
                 )
+            }
             }
             Overlay.LEADERBOARDS -> Surface(Modifier.fillMaxSize()) {
                 LeaderboardsScreen { overlay = Overlay.MENU }
@@ -694,6 +695,7 @@ internal fun EmulatorScreen(
                 kotlinx.coroutines.delay(3000)
             }
         }
+    }
     }
 }
 
